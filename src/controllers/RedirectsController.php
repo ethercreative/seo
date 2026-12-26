@@ -17,15 +17,33 @@ class RedirectsController extends Controller
 {
 
 	/**
+	 * Every action here reads or changes redirects, so none of them may be
+	 * reachable by a user who merely has an account.
+	 *
+	 * @throws HttpException
+	 */
+	public function beforeAction ($action): bool
+	{
+		if (!parent::beforeAction($action))
+			return false;
+
+		$this->requireCpRequest();
+		$this->requirePermission('manageRedirects');
+
+		// The CP sends POST, PUT and DELETE. Changes must never happen on a
+		// request method that skips CSRF validation.
+		if ($action->id !== 'index' && in_array($this->request->getMethod(), ['GET', 'HEAD', 'OPTIONS'], true))
+			throw new BadRequestHttpException('Invalid request method.');
+
+		return true;
+	}
+
+	/**
 	 * @throws HttpException
 	 * @throws InvalidConfigException
 	 */
 	public function actionIndex ()
 	{
-		$currentUser = Craft::$app->user;
-		if (!$currentUser->checkPermission('manageRedirects') && !$currentUser->getIsAdmin())
-			throw new HttpException(403);
-
 		$namespace = 'data';
 		$csrfn = Craft::$app->config->general->csrfTokenName;
 		$csrf  = Craft::$app->request->csrfToken;
@@ -54,8 +72,6 @@ class RedirectsController extends Controller
 	 */
 	public function actionSave ()
 	{
-		$this->requirePostRequest();
-
 		$request  = Craft::$app->request;
 
 		$order  = $request->getRequiredBodyParam('order');

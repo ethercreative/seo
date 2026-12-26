@@ -12,14 +12,24 @@ class SitemapController extends Controller
 
 	/**
 	 * @throws HttpException
+	 */
+	public function beforeAction ($action): bool
+	{
+		if (!parent::beforeAction($action))
+			return false;
+
+		$this->requireCpRequest();
+		$this->requirePermission('manageSitemap');
+
+		return true;
+	}
+
+	/**
+	 * @throws HttpException
 	 * @throws \yii\base\InvalidConfigException
 	 */
 	public function actionIndex ()
 	{
-		$currentUser = \Craft::$app->user;
-		if (!$currentUser->checkPermission('manageSitemap') && !$currentUser->getIsAdmin())
-			throw new HttpException(403);
-
 		$namespace = 'data';
 
 		$this->view->registerAssetBundle(SeoSettingsAsset::class);
