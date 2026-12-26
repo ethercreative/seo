@@ -1,3 +1,14 @@
+## 5.0.1 - 2026-12-26 [CRITICAL]
+### Security
+- Fixed a template injection in SEO titles, where title text entered by an editor or passed to `craft.seo.custom()` was rendered as Twig
+- Fixed the SEO field preview action instantiating classes and assigning properties from the request. It now requires a signed, per-user context and checks element permissions
+- Fixed stored XSS through entry titles and SEO descriptions in the page meta and the SEO field
+- Redirect and sitemap changes now require the Manage Redirects / Manage Sitemap permission
+
+### Changed
+- SEO titles and descriptions are now HTML-escaped when output. Custom meta templates should not apply `|raw` to them
+- GraphQL returns SEO titles and descriptions as plain text
+
 ## 5.0.0 - 2024-10-09
 ### Fixed
 - Fix canonical URL issues (via @therealpecus)
