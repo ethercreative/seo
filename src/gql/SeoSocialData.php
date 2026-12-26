@@ -43,9 +43,11 @@ class SeoSocialData extends \craft\gql\base\ObjectType
             'fields' => array_merge(static::getConditionalFields(), [
                 'title' => [
                     'type' => Type::string(),
+                    'resolve' => static fn ($source) => \ether\seo\models\data\SeoData::plainText($source->title),
                 ],
                 'description' => [
                     'type' => Type::string(),
+                    'resolve' => static fn ($source) => \ether\seo\models\data\SeoData::plainText($source->description),
                 ]
             ])
         ]));

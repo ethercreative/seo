@@ -5,16 +5,14 @@ namespace ether\seo\fields;
 use craft\base\ElementInterface;
 use craft\base\Field;
 use craft\base\PreviewableFieldInterface;
-use craft\elements\Category;
 use craft\elements\Entry;
-use craft\elements\GlobalSet;
 use craft\errors\GqlException;
 use craft\gql\TypeLoader;
 use craft\helpers\Json;
 use craft\helpers\UrlHelper;
 use craft\helpers\Html;
 use craft\models\Section;
-use craft\shopify\elements\Product as ShopifyProduct;
+use ether\seo\helpers\PreviewContext;
 use ether\seo\models\data\SeoData;
 use ether\seo\Seo;
 use ether\seo\web\assets\SeoFieldAsset;
@@ -146,7 +144,6 @@ class SeoField extends Field implements PreviewableFieldInterface
 		$hasPreview = false;
 		$section = null;
 		$isEntry = false;
-		$isCalendar = false;
 		$isHome = $element->getIsHomepage();
 		$isNew = $element->getId() === null;
 		$isSingle = false;
@@ -175,7 +172,6 @@ class SeoField extends Field implements PreviewableFieldInterface
 				break;
 			case 'Solspace\\Calendar\\Elements\\Event':
 				/** @var $element \Solspace\Calendar\Elements\Event */
-				$isCalendar = true;
 				$previewAction = $craft->getSecurity()->hashData(
 					'calendar/events/preview'
 				);
@@ -236,20 +232,8 @@ class SeoField extends Field implements PreviewableFieldInterface
 			: false;
 
 		$renderData = [
-			'elementType' => get_class($element),
-			'elementId' => $element->id,
-			'siteId' => $element->siteId,
-			'seoHandle' => $this->handle,
+			'seoPreview' => PreviewContext::sign($element, $this->handle),
 		];
-
-		if ($element instanceof Category)
-			$renderData['groupId'] = $element->groupId;
-		elseif ($element instanceof GlobalSet || $element instanceof ShopifyProduct)
-			$renderData['typeId'] = null;
-		elseif ($isCalendar)
-			$renderData['calendarId'] = $element->calendarId;
-		else
-			$renderData['typeId'] = $element->typeId;
 
 		$seoOptions = Json::encode(compact(
 			'hasPreview',
@@ -316,7 +300,7 @@ class SeoField extends Field implements PreviewableFieldInterface
 
 	public function getSearchKeywords (mixed $value, ElementInterface $element): string {
 		/** @var SeoData $value */
-		return $value->title . ' ' . $value->description;
+		return SeoData::plainText($value->title) . ' ' . SeoData::plainText($value->description);
 	}
 
 	public function getTableAttributeHtml (

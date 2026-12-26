@@ -83,6 +83,9 @@ class SeoData extends BaseObject
 	/** @var string */
 	private $_titleTemplate = '';
 
+	/** @var string[] */
+	private $_titleValues = [];
+
 	/** @var string */
 	private $_renderedTitle;
 
@@ -219,24 +222,18 @@ class SeoData extends BaseObject
 		// Title
 		// ---------------------------------------------------------------------
 
-		$twig     = Craft::$app->view->twig;
-		$title    = array_filter($this->titleRaw);
-		$template = $this->_getSetting('title');
+		foreach ($this->_getSetting('title') as $token) {
+			$value = $this->titleRaw[$token['key']] ?? null;
+			if (!is_scalar($value) || $value === '') {
+				$this->_titleTemplate .= $token['template'];
+				continue;
+			}
 
-		if (is_string($title)) $this->_titleTemplate = $title;
-		else
-		{
-			$this->_titleTemplate = implode(
-				'',
-				array_map(
-					function ($a) use ($twig, $title) {
-						return array_key_exists($a['key'], $title)
-							? twig_escape_filter($twig, $title[$a['key']])
-							: $a['template'];
-					},
-					$template
-				)
-			);
+			// HTML escaping alone does not stop Twig or Craft shorthand.
+			// Only the generated index belongs in the template source.
+			$index = count($this->_titleValues);
+			$this->_titleTemplate .= '{{ object._seoTitleValues[' . $index . ']|e }}';
+			$this->_titleValues[] = (string) $value;
 		}
 
 		// Description
@@ -290,11 +287,11 @@ class SeoData extends BaseObject
 		if (!$this->_renderedTitle) {
 			$this->_renderedTitle = $this->_render(
 				$this->_titleTemplate,
-				$this->_getVariables()
+				['_seoTitleValues' => $this->_titleValues] + $this->_getVariables()
 			);
 		}
 
-		return new Markup($this->_renderedTitle, 'utf8');
+		return self::_markup($this->_renderedTitle);
 	}
 
 	/**
@@ -316,13 +313,10 @@ class SeoData extends BaseObject
 
 		foreach ($template as $token)
 		{
-			$tokens[$token['key']] = new Markup(
-				$this->_render(
-					$token['template'],
-					$elementArray
-				),
-				'utf8'
-			);
+			// Plain text: the field template and script escape it on output.
+			$tokens[$token['key']] = self::plainText(self::_markup(
+				$this->_render($token['template'], $elementArray)
+			));
 		}
 
 		return $tokens;
@@ -341,7 +335,7 @@ class SeoData extends BaseObject
 			);
 		}
 
-		return new Markup($this->_renderedDescription, 'utf8');
+		return self::_markup($this->_renderedDescription);
 	}
 
 	/**
@@ -404,6 +398,47 @@ class SeoData extends BaseObject
 
 	// Helpers
 	// =========================================================================
+
+	/**
+	 * Returns the plain text of a title or description, for contexts that
+	 * are not HTML (GraphQL, search keywords) or that escape for themselves.
+	 *
+	 * @param mixed $value
+	 *
+	 * @return string|null
+	 */
+	public static function plainText ($value)
+	{
+		if ($value === null)
+			return null;
+
+		if (!$value instanceof Markup)
+			return (string) $value;
+
+		return html_entity_decode(
+			(string) $value,
+			ENT_QUOTES | ENT_HTML5,
+			'UTF-8'
+		);
+	}
+
+	/**
+	 * Element values (titles, custom fields) and editor input end up in
+	 * rendered titles and descriptions, so they must never reach the page as
+	 * markup. Existing entities (e.g. `&ndash;` in a title template) are kept.
+	 */
+	private static function _markup (?string $text): Markup
+	{
+		return new Markup(
+			htmlspecialchars(
+				(string) $text,
+				ENT_QUOTES | ENT_SUBSTITUTE,
+				'UTF-8',
+				false
+			),
+			'utf8'
+		);
+	}
 
 	private function _getSetting ($handle)
 	{
