@@ -177,10 +177,10 @@ export default class Snippet {
 			if (target.nodeName !== '#text') {
 				if (document.activeElement === target) {
 					const sel = Snippet._getSelection(target);
-					target.innerHTML = target.textContent;
+					target.textContent = target.textContent;
 					Snippet._restoreSelection(target, sel);
 				} else {
-					target.innerHTML = target.textContent;
+					target.textContent = target.textContent;
 				}
 			}
 
@@ -241,7 +241,7 @@ export default class Snippet {
 				~el.className.indexOf('locked')
 				|| el.textContent.trim() === ''
 				|| !this._dirtyTokens[key]
-			) el.innerHTML = tokens[key];
+			) el.textContent = tokens[key];
 		}
 
 		this._observeTitleEditables();

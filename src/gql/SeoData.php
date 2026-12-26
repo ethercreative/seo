@@ -36,11 +36,15 @@ class SeoData extends \craft\gql\base\ObjectType
         return GqlEntityRegistry::createEntity(static::class, new \GraphQL\Type\Definition\ObjectType([
             'name' => static::getName(),
             'fields' => [
+                // API consumers escape for their own context, so give them
+                // text rather than the HTML-escaped template output.
                 'title' => [
                     'type' => Type::string(),
+                    'resolve' => static function ($source) { return \ether\seo\models\data\SeoData::plainText($source->title); },
                 ],
                 'description' => [
                     'type' => Type::string(),
+                    'resolve' => static function ($source) { return \ether\seo\models\data\SeoData::plainText($source->description); },
                 ],
                 'keywords' => Type::listOf(new ObjectType([
                     'name' => 'Ether_SEOKeyword',
