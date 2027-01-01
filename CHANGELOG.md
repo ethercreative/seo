@@ -1,3 +1,20 @@
+## 5.0.2 - 2027-01-01
+### Security
+- Analyse keyword previews with a bundled HTML parser and keep editor state separate for each field.
+- Validate redirects before saving and after capture expansion. Bulk imports and sorting now roll back on failure.
+- Validate complete sitemap submissions, reject stale edits and apply indexing rules to alternate URLs.
+- Restore site and template state after rendering and remove Craft preview parameters from public metadata.
+- Check the signed field identity and current permissions for snippet previews. Respect the admin changes setting on the settings screen.
+
+### Compatibility
+- Redirects accept site paths and HTTP(S) destinations with a fixed host. Imports accept up to 10,000 rows.
+- Custom sitemap URLs must be site-relative, or full URLs on a host one of your sites uses. URLs on other hosts are no longer published. Sitemap pages accept 1 to 50,000 elements. Reload open sitemap forms after updating to obtain the new revision field.
+- Keyword analysis skips previews over 5,242,880 UTF-16 code units and keywords over 512 code units. Stored text is preserved.
+
+### Fixed
+- Fixed opening an entry with an SEO field being registered as an unsaved change
+- Away from production the `X-Robots-Tag` header is sent on every response. In production the robots and canonical headers are only added to successful HTML pages
+
 ## 5.0.1 - 2026-12-26 [CRITICAL]
 ### Security
 - Fixed a template injection in SEO titles, where title text entered by an editor or passed to `craft.seo.custom()` was rendered as Twig
