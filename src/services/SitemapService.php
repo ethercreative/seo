@@ -4,24 +4,20 @@ namespace ether\seo\services;
 
 use Craft;
 use craft\base\Component;
-use craft\base\Element;
-use craft\db\Query;
 use craft\elements\Category;
-use craft\elements\db\CategoryQuery;
-use craft\elements\db\EntryQuery;
 use craft\elements\Entry;
 use craft\helpers\DateTimeHelper;
 use craft\helpers\UrlHelper;
-use craft\models\CategoryGroup;
-use craft\models\Section;
-use DateTime;
-use DOMDocument;
-use DOMElement;
+use ether\seo\helpers\PublicUrl;
+use ether\seo\models\Sitemap;
 use ether\seo\fields\SeoField;
-use ether\seo\models\data\SeoData;
 use ether\seo\records\SitemapRecord;
 use ether\seo\Seo;
-use yii\db\Exception;
+use DOMDocument;
+use DOMElement;
+use DomainException;
+use RuntimeException;
+use Throwable;
 
 class SitemapService extends Component
 {
@@ -49,99 +45,113 @@ class SitemapService extends Component
 		return $sitemap;
 	}
 
-	public function saveSitemap ($data)
+	/** A deterministic revision for the form, including removed custom URLs. */
+	public function revision (array $sitemap): string
 	{
-		$oldSitemap = $this->getSitemap();
-		$newSitemap = $data;
-
-		// Delete removed rows
-		// ---------------------------------------------------------------------
-		$newById = [];
-		$oldById = [];
-
-		$newRecordsRaw = [];
-
-		foreach ($newSitemap as $group => $rows)
-		{
-			foreach ((array)$rows as $new)
-			{
-				if (!is_array($new))
-					continue;
-
-				$new['group'] = $group;
-
-				if (!array_key_exists('id', $new))
-					continue;
-
-				if ($new['id'] !== '-1') $newById[$new['id']] = $new;
-				else $newRecordsRaw[] = $new;
-			}
+		$rows = [];
+		foreach ($sitemap as $group) {
+			foreach ($group as $record)
+				$rows[$record->id] = $record->getAttributes(['group', 'url', 'frequency', 'priority', 'enabled']);
 		}
+		ksort($rows);
+		return hash('sha256', serialize($rows));
+	}
 
-		$idsToDelete = [];
+	public function saveSitemap ($data, ?string &$error = null)
+	{
+		try {
+			Craft::$app->getDb()->transaction(function () use ($data) {
+				$current = $this->getSitemap();
+				if (!is_array($data) || ($data['revision'] ?? null) !== $this->revision($current))
+					throw new DomainException('Incomplete or outdated sitemap. Reload before saving.');
 
-		foreach ($oldSitemap as $group => $rows)
-		{
-			foreach ($rows as $old)
-			{
-				if (array_key_exists($old['id'], $newById))
-					$oldById[$old['id']] = $old;
-				else
-					$idsToDelete[] = $old['id'];
-			}
+				$groups = [
+					'sections' => $this->getValidSections(),
+					'categories' => $this->getValidCategories(),
+					'productTypes' => $this->getValidProductTypes(),
+					'customUrls' => [],
+				];
+				$old = [];
+				foreach ($current as $group => $records) {
+					foreach ($records as $record)
+						$old[$record->id] = $record;
+				}
+
+				$pending = [];
+				foreach ($groups as $group => $sources) {
+					$rows = $data[$group] ?? null;
+					if ($rows === '')
+						$rows = [];
+					if (!is_array($rows))
+						throw new DomainException('Incomplete sitemap. Reload before saving.');
+
+					$custom = $group === 'customUrls';
+					$expected = [];
+					foreach ($sources as $source)
+						$expected[$source->id] = true;
+
+					$position = 0;
+					foreach ($rows as $key => $row) {
+						$position++;
+						$message = "Check sitemap row $position in $group.";
+						if (!is_array($row) || !is_scalar($row['id'] ?? null) ||
+							!is_scalar($row['url'] ?? null) || !is_string($row['frequency'] ?? null) ||
+							!is_numeric($row['priority'] ?? null) ||
+							!in_array($row['enabled'] ?? false, [true, false, 0, 1, '0', '1', 'on', ''], true))
+							throw new DomainException($message);
+
+						$id = (string)$row['id'];
+						$url = (string)$row['url'];
+						if ($custom) {
+							if (!PublicUrl::onSite($url))
+								throw new DomainException("Use a site path or a URL on one of your sites for custom URL $position.");
+						} else {
+							if (!isset($expected[$key]) || $url !== (string)$key ||
+								$id !== (string)($current[$group][$key]->id ?? -1))
+								throw new DomainException($message);
+							unset($expected[$key]);
+						}
+
+						$model = new Sitemap([
+							'group' => $group,
+							'url' => $url,
+							'frequency' => $row['frequency'],
+							'priority' => $row['priority'],
+							'enabled' => (bool)($row['enabled'] ?? false),
+						]);
+						if (!$model->validate())
+							throw new DomainException($message);
+
+						$record = $id === '-1' ? new SitemapRecord() : ($old[$id] ?? null);
+						if (!$record || (!$record->isNewRecord && $record->group !== $group))
+							throw new DomainException($message);
+						unset($old[$id]);
+						$record->setAttributes($model->getAttributes(), false);
+						$pending[] = $record;
+					}
+
+					if ($expected)
+						throw new DomainException('Incomplete sitemap group. Reload before saving.');
+				}
+
+				// Do not delete settings for temporarily unavailable sections or plugins.
+				foreach ($old as $record) {
+					if ($record->group === 'customUrls' && $record->delete() !== 1)
+						throw new RuntimeException();
+				}
+				foreach ($pending as $record) {
+					if (($record->isNewRecord || $record->getDirtyAttributes()) && !$record->save())
+						throw new RuntimeException();
+				}
+			});
+			return true;
+		} catch (DomainException $e) {
+			$error = $e->getMessage();
+		} catch (Throwable $e) {
+			Craft::error('Sitemap update rolled back.', __METHOD__);
+			$error = 'Could not save sitemap. The previous configuration was retained.';
 		}
-
-		if (!empty($idsToDelete))
-		{
-			try {
-				Craft::$app->db->createCommand()->delete(
-					SitemapRecord::$tableName,
-					['in', 'id', $idsToDelete]
-				)->execute();
-			} catch (Exception $e) {
-				Craft::$app->log->logger->log(
-					$e->getMessage(),
-					LOG_ERR,
-					'seo'
-				);
-				return false;
-			}
-		}
-
-		// Update current rows
-		// ---------------------------------------------------------------------
-		foreach ($newById as $new)
-		{
-			$old = $oldById[$new['id']];
-
-			if (
-				$old['url'] !== $new['url'] ||
-				$old['frequency'] !== $new['frequency'] ||
-				$old['priority'] !== $new['priority'] ||
-				$old['enabled'] !== !!$new['enabled']
-			) {
-				$old->setAttribute('url', $new['url']);
-				$old->setAttribute('frequency', $new['frequency']);
-				$old->setAttribute('priority', $new['priority']);
-				$old->setAttribute('enabled', !!$new['enabled']);
-				$old->save();
-			}
-		}
-
-		// Add new rows
-		// ---------------------------------------------------------------------
-		foreach ($newRecordsRaw as $new)
-		{
-			$record = new SitemapRecord();
-			$record->setAttribute('url', $new['url']);
-			$record->setAttribute('frequency', $new['frequency']);
-			$record->setAttribute('priority', $new['priority']);
-			$record->setAttribute('enabled', !!$new['enabled']);
-			$record->setAttribute('group', $new['group']);
-			$record->save();
-		}
-
-		return true;
+		return false;
 	}
 
 	// Get Sections
@@ -250,216 +260,99 @@ class SitemapService extends Component
 	public function core (array $variables)
 	{
 		$this->_createDocument();
-		$sitemapData = $this->getSitemap();
-		$craft = Craft::$app;
+		$group = $variables['section'] ?? null;
+		$id = $variables['id'] ?? null;
+		$page = $variables['page'] ?? null;
+		$limit = $this->pageSize();
+		if (!in_array($group, ['sections', 'categories', 'productTypes'], true) ||
+			($group === 'productTypes' && !Seo::$commerceInstalled) ||
+			!$this->validNumber($id, 1) || !$this->validNumber($page, 0) ||
+			$page > intdiv(2147483647, $limit))
+			return $this->_document->saveXML();
 
-		if (!array_key_exists($variables['section'], $sitemapData))
-			goto out;
+		$config = $this->getSitemap()[$group][$id] ?? null;
+		if (!$config || !$config->enabled)
+			return $this->_document->saveXML();
 
-		$sitemapSection = $sitemapData[$variables['section']];
-
-		if (!array_key_exists($variables['id'], $sitemapSection))
-			goto out;
-
-		$sitemapSectionById = $sitemapSection[$variables['id']];
-
-		if (!$sitemapSectionById['enabled'])
-			goto out;
-
-		/** @var Element|null $type */
-		$type = null;
-		$idHandle = null;
-
-		switch ($variables['section'])
-		{
-			case 'sections':
-				$type = Entry::instance();
-				$idHandle = 'sectionId';
-				break;
-
-			case 'categories':
-				$type = Category::instance();
-				$idHandle = 'groupId';
-				break;
-
-			case 'productTypes':
-				$type = \craft\commerce\elements\Product::instance();
-				$idHandle = 'typeId';
-				break;
-
-			default:
-				goto out;
-		}
-
-		$settings = Seo::$i->getSettings();
-
-		$elements = $type::find();
-		$elements->{$idHandle} = $variables['id'];
-		$elements->siteId = Craft::$app->sites->currentSite->id;
-		$elements->limit = $settings->sitemapLimit;
-		$elements->offset = $settings->sitemapLimit * $variables['page'];
-
-		$currentLocale = $craft->locale->id;
-		$availableLocales = $craft->i18n->getSiteLocaleIds();
-
-		if (($key = array_search($currentLocale, $availableLocales)) !== false)
-			unset($availableLocales[$key]);
-
-		$seoFieldHandle = null;
-		if ($first = $elements->one())
-		{
-			$fieldLayout =
-				$variables['section'] === 'categories' || $variables['section'] === 'productTypes'
-					? $first->fieldLayout
-					: $first->type->fieldLayout;
-
-			foreach ($fieldLayout->getCustomFields() as $field)
-				if (get_class($field) === SeoField::class)
-					$seoFieldHandle = $field->handle;
-		}
-
-		foreach ($elements->all() as $item)
-		{
-			if ($item->url === null)
+		$site = Craft::$app->sites->currentSite;
+		$query = $this->criteria($group, (int)$id, $site->id);
+		$items = $query->offset($page * $limit)->limit($limit)->all();
+		$nodes = [];
+		foreach ($items as $item) {
+			if (!$this->eligible($item))
 				continue;
+			$node = $nodes[$item->id] = $this->_document->createElement('url');
+			$this->_urlSet->appendChild($node);
+			$this->appendText($node, 'loc', $item->url);
+			$this->appendText($node, 'lastmod', DateTimeHelper::toIso8601($item->dateUpdated));
+			$this->appendText($node, 'changefreq', $config->frequency);
+			$this->appendText($node, 'priority', $config->priority);
+		}
 
-			if ($seoFieldHandle !== null) {
-				/** @var SeoData $seoField */
-				$seoField = $item->$seoFieldHandle;
-				if (is_object($seoField) && property_exists($seoField, 'advanced') && $robots = $seoField->advanced['robots'])
-					if (in_array('noindex', $robots))
+		if ($nodes && !Seo::$i->getSettings()->removeAlternateUrls) {
+			// Resolve actual published translations, including their own SEO field layout.
+			foreach (Craft::$app->sites->getAllSites(false) as $other) {
+				if ($other->id === $site->id || $other->language === $site->language || !$other->hasUrls)
+					continue;
+				$translations = $this->criteria($group, (int)$id, $other->id)
+					->id(array_keys($nodes))->all();
+				foreach ($translations as $translation) {
+					if (!$this->eligible($translation))
 						continue;
-			}
-
-			$url = $this->_document->createElement('url');
-			$this->_urlSet->appendChild($url);
-
-			$loc = $this->_document->createElement(
-				'loc',
-				$item->url
-			);
-
-			$mod = $this->_document->createElement(
-				'lastmod',
-				DateTimeHelper::toIso8601($item->dateUpdated)
-			);
-
-			$freq = $this->_document->createElement(
-				'changefreq',
-				$sitemapSectionById['frequency']
-			);
-
-			$priority = $this->_document->createElement(
-				'priority',
-				$sitemapSectionById['priority']
-			);
-
-			$url->appendChild($loc);
-			$url->appendChild($mod);
-			$url->appendChild($freq);
-			$url->appendChild($priority);
-
-			$enabledLookup =
-				(new Query())->select(['siteId', 'uri'])
-				             ->from('{{%elements_sites}}')
-				             ->where('[[elementId]] = ' . $item->id)
-				             ->andWhere('enabled = true')
-				             ->all();
-
-			$enabledLookup = array_reduce(
-				$enabledLookup,
-				function ($a, $b) {
-					$uri = $b['uri'];
-					$a[$b['siteId']] = $uri === '__home__' ? '' : $uri;
-					return $a;
-				},
-				[]
-			);
-
-			if (!$settings->removeAlternateUrls)
-			{
-				foreach ($item->supportedSites as $siteId)
-				{
-					$id = is_numeric($siteId) ? $siteId : $siteId['siteId'];
-					$site = $id ? $craft->sites->getSiteById($id) : Craft::$app->sites->currentSite;
-
-					if (empty($site))
-						continue;
-
-					$lang = $site->language;
-
-					if (!in_array($lang, $availableLocales))
-						continue;
-
-					if (!array_key_exists($id, $enabledLookup))
-						continue;
-
-					$link = UrlHelper::siteUrl(
-						$enabledLookup[$id], null, null, $id
-					);
-
 					$alt = $this->_document->createElement('xhtml:link');
 					$alt->setAttribute('rel', 'alternate');
-					$alt->setAttribute(
-						'hreflang',
-						str_replace('_', '-', $lang)
-					);
-					$alt->setAttribute('href', $link);
-
-					$url->appendChild($alt);
+					$alt->setAttribute('hreflang', str_replace('_', '-', $other->language));
+					$alt->setAttribute('href', PublicUrl::clean($translation->url));
+					$nodes[$translation->id]->appendChild($alt);
 				}
 			}
 		}
 
-		out:
 		return $this->_document->saveXML();
 	}
 
-	// Custom
-	// -------------------------------------------------------------------------
+	private function eligible ($item): bool
+	{
+		if (!PublicUrl::valid($item->url))
+			return false;
+		foreach ($item->getFieldLayout()?->getCustomFields() ?? [] as $field) {
+			if ($field instanceof SeoField) {
+				$seo = $item->getFieldValue($field->handle);
+				if (in_array('noindex', $seo->advanced['robots'] ?? [], true))
+					return false;
+			}
+		}
+		return true;
+	}
 
 	public function custom ()
 	{
 		$this->_createDocument();
-		$sitemapData = $this->getSitemap();
-
-		if (!array_key_exists('customUrls', $sitemapData))
-			return $this->_document->saveXML();
-
-		foreach ($sitemapData['customUrls'] as $custom) if ($custom->enabled)
-		{
-			$url = $this->_document->createElement('url');
-			$loc = $this->_document->createElement(
-				'loc',
-				UrlHelper::url($custom->url)
-			);
-			$frequency = $this->_document->createElement(
-				'changefreq',
-				$custom->frequency
-			);
-			$priority = $this->_document->createElement(
-				'priority',
-				$custom->priority
-			);
-
-			$url->appendChild($loc);
-			$url->appendChild($frequency);
-			$url->appendChild($priority);
-
-			$this->_urlSet->appendChild($url);
+		foreach ($this->getSitemap()['customUrls'] ?? [] as $custom) {
+			if (!$custom->enabled || !PublicUrl::onSite($custom->url))
+				continue;
+			// Earlier versions published full URLs as entered. Keep those on our own hosts.
+			$loc = preg_match('~^https?://~i', $custom->url)
+				? $custom->url
+				: UrlHelper::siteUrl($custom->url);
+			$node = $this->_document->createElement('url');
+			$this->appendText($node, 'loc', $loc);
+			$this->appendText($node, 'changefreq', $custom->frequency);
+			$this->appendText($node, 'priority', $custom->priority);
+			$this->_urlSet->appendChild($node);
 		}
-
 		return $this->_document->saveXML();
 	}
 
-	// Helpers
-	// =========================================================================
+	private function appendText (DOMElement $parent, string $name, string $value): void
+	{
+		$node = $this->_document->createElement($name);
+		$node->appendChild($this->_document->createTextNode(
+			$name === 'loc' ? PublicUrl::clean($value) : $value
+		));
+		$parent->appendChild($node);
+	}
 
-	/**
-	 * @param Section|CategoryGroup|ProductType $thing
-	 *
-	 * @return bool
-	 */
 	private function _filterOutNoUrls ($thing)
 	{
 		foreach ($thing->getSiteSettings() as $siteSettings)
@@ -504,89 +397,39 @@ class SitemapService extends Component
 		$this->_document = $document;
 	}
 
-	/**
-	 * Get's the latest updated element date for the given element type and
-	 * group / section ID
-	 *
-	 * @param Element $type - The Element Type
-	 * @param int     $id - The section or group ID
-	 *
-	 * @return DateTime|string
-	 */
-	private function _getUpdated (Element $type, $id)
+	private function validNumber ($value, int $min): bool
 	{
-		/** @var EntryQuery|CategoryQuery|ProductQuery $criteria */
-		$criteria = $type::find();
-
-		$this->_setCriteriaIdByType($criteria, $type, $id);
-
-		$criteria->limit = 1;
-
-		$element = $criteria->one();
-		return $element ? $element->dateUpdated->format('c') : '';
+		return (is_int($value) || is_string($value)) &&
+			filter_var($value, FILTER_VALIDATE_INT, ['options' => [
+				'min_range' => $min, 'max_range' => 2147483647,
+			]]) !== false;
 	}
 
-	/**
-	 * Get's the page count for the given element type and group / section ID
-	 *
-	 * @param Element $type - The Element Type
-	 * @param int     $id - The section or group ID
-	 *
-	 * @return float
-	 */
-	private function _getPageCount (Element $type, $id)
+	private function pageSize (): int
 	{
-		/** @var EntryQuery|CategoryQuery|ProductQuery $criteria */
-		$criteria = $type::find();
-		$this->_setCriteriaIdByType($criteria, $type, $id);
-
-		$sitemapLimit = Seo::$i->getSettings()->sitemapLimit;
-
-		return ceil($criteria->count() / $sitemapLimit);
+		$limit = Seo::$i->getSettings()->sitemapLimit;
+		return $this->validNumber($limit, 1) ? min((int)$limit, 50000) : 1000;
 	}
 
-	/**
-	 * Sets the section or group ID on the criteria according to the
-	 * given element type
-	 *
-	 * @param EntryQuery|CategoryQuery|ProductQuery $criteria - The criteria
-	 * @param Element                  $type - The element type
-	 * @param int                      $id - The section or group ID
-	 */
-	private function _setCriteriaIdByType ($criteria, Element $type, $id)
+	protected function criteria (string $group, int $id, int $siteId)
 	{
-		switch ($type::class) {
-			case 'craft\\elements\\Entry':
-				$criteria->sectionId = $id;
-				break;
-			case 'craft\\elements\\Category':
-				$criteria->groupId = $id;
-				break;
-			case 'craft\\elements\\Product':
-				$criteria->typeId = $id;
-				break;
-		}
+		$query = match ($group) {
+			'sections' => Entry::find()->sectionId($id),
+			'categories' => Category::find()->groupId($id),
+			'productTypes' => \craft\commerce\elements\Product::find()->typeId($id),
+		};
+		return $query->siteId($siteId);
 	}
 
-	// Helpers: XML Index
-	// -------------------------------------------------------------------------
-
-	/**
-	 * @param $handle
-	 * @param $data
-	 * @param $sitemapData
-	 *
-	 * @throws \yii\base\Exception
-	 */
 	private function _generateLoop ($handle, $data, $sitemapData)
 	{
 		if (!array_key_exists($handle, $sitemapData))
 			return;
 
 		foreach ($data as $item)
-			if (array_key_exists($item['id'], $sitemapData[$handle]))
-				if ($sitemapData[$handle][$item['id']]->enabled)
-					$this->_generateIndex($handle, $item['id']);
+			if (array_key_exists($item->id, $sitemapData[$handle]))
+				if ($sitemapData[$handle][$item->id]->enabled)
+					$this->_generateIndex($handle, $item->id);
 	}
 
 	/**
@@ -597,32 +440,17 @@ class SitemapService extends Component
 	 */
 	private function _generateIndex ($group, $id)
 	{
-		switch ($group) {
-			case 'custom':
-				$last = DateTimeHelper::toIso8601(
-					SitemapRecord::find()->one()->dateUpdated
-				);
-				$pages = 1;
-				break;
-
-			case 'sections':
-				$last = $this->_getUpdated(Entry::instance(), $id);
-				$pages = $this->_getPageCount(Entry::instance(), $id);
-				break;
-
-			case 'categories':
-				$last = $this->_getUpdated(Category::instance(), $id);
-				$pages = $this->_getPageCount(Category::instance(), $id);
-				break;
-
-			case 'productTypes':
-				$last = $this->_getUpdated(\craft\commerce\elements\Product::instance(), $id);
-				$pages = $this->_getPageCount(\craft\commerce\elements\Product::instance(), $id);
-				break;
-
-			default:
-				$last = DateTimeHelper::currentUTCDateTime()->format('c');
-				$pages = 1;
+		if ($group === 'custom') {
+			$record = SitemapRecord::find()->where(['group' => 'customUrls', 'enabled' => true])
+				->orderBy(['dateUpdated' => SORT_DESC])->one();
+			if (!$record)
+				return;
+			$last = DateTimeHelper::toIso8601($record->dateUpdated);
+			$pages = 1;
+		} else {
+			$query = $this->criteria($group, (int)$id, Craft::$app->sites->currentSite->id);
+			$pages = ceil($query->count() / $this->pageSize());
+			$last = $query->orderBy(['elements.dateUpdated' => SORT_DESC])->one()?->dateUpdated?->format('c');
 		}
 
 		for ($i = 0; $i < $pages; ++$i)
@@ -630,14 +458,9 @@ class SitemapService extends Component
 			$sitemap = $this->_document->createElement('sitemap');
 			$this->_index->appendChild($sitemap);
 
-			$loc = $this->_document->createElement(
-				'loc',
-				$this->_indexUrl($group, $id, $i)
-			);
-			$sitemap->appendChild($loc);
-
-			$lastMod = $this->_document->createElement('lastmod', $last);
-			$sitemap->appendChild($lastMod);
+			$this->appendText($sitemap, 'loc', $this->_indexUrl($group, $id, $i));
+			if ($last)
+				$this->appendText($sitemap, 'lastmod', $last);
 		}
 	}
 

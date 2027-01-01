@@ -23,13 +23,15 @@
 				href="#"
 				class="seo--social-preview-image{{ this.image ? ' has-image' }}"
 				data-seo-social-image="{{ id|namespaceInputId }}"
-				style="background-image:url({{ this.image ? this.image.url }})"
+				style="position:relative"
 			>
 				<input
 					type="hidden"
 					name="{{ name }}[social][{{ handle }}][image]"
 					value="{{ this.image ? this.image.id }}"
 				>
+				<img alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover"
+					{% if this.image and this.image.url %}src="{{ this.image.url }}"{% else %}hidden{% endif %}>
 				<div class="upload-prompt">
 					<svg width="59px" height="38px" viewBox="0 0 59 38" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
 						<g stroke="none" stroke-width="1" fill="none" fill-rule="evenodd">
@@ -95,12 +97,14 @@
 			<div class="seo--panel seo--snippet">
 				<div class="seo--snippet-wrap">
 					<div class="seo--snippet-title" id="{{ id }}Title">
+						{% set defaults = value.titleAsTokens %}
 						{% for t in titleTemplate %}
-							{% set v = value.titleRaw[t.key] ?? value.titleAsTokens[t.key] ?? t.template %}
+							{% set defaultTitle = defaults[t.key] ?? t.template %}
+							{% set v = t.locked ? defaultTitle : (value.titleRaw[t.key] ?? defaultTitle) %}
 							{% if t.locked %}
 								<span class="seo--snippet-title-locked" data-key="{{ t.key }}">{{ v }}</span>
 							{% else %}
-								<span class="seo--snippet-title-editable" contenteditable="true" data-key="{{ t.key }}">{{ v }}</span>
+								<span class="seo--snippet-title-editable" contenteditable="true" data-default="{{ defaultTitle }}" data-key="{{ t.key }}">{{ v }}</span>
 								<input
 									type="hidden"
 									name="{{ name }}[titleRaw][{{ t.key }}]"
@@ -160,7 +164,9 @@
 					type="hidden"
 					id="{{ id }}Score"
 					name="{{ name }}[score]"
-					value="{{ value.score }}"
+					{# The editor script blanks this when there are no keywords. Render the
+					   same value, or opening an entry would register as an unsaved change. #}
+					value="{{ value.keywords|length ? value.score : '' }}"
 				>
 				<div class="seo--keywords-input" id="{{ id }}KeywordsInput">
 					{# Keywords populated by magic #}

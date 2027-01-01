@@ -51,17 +51,19 @@
 			</div>
 		</div>
 
-		<form class="redirects--form" id="redirectsNew">
+		<form method="post" class="redirects--form" id="redirectsNew">
 			<h4>Add new redirect</h4>
 			<div class="fields">
 				{{ forms.text({
 					name: "uri",
+					maxlength: 255,
 					placeholder: "blog/([0-9]{4})/(.*)",
 					required: true
 				}) }}
 
 				{{ forms.text({
 					name: "to",
+					maxlength: 255,
 					placeholder: "news/$2",
 					required: true
 				}) }}
@@ -89,8 +91,9 @@
 		<br>
 		<br>
 
-		<form class="redirects--form" id="redirectsBulk">
+		<form method="post" class="redirects--form" id="redirectsBulk">
 			<h4>Bulk add redirects</h4>
+			<p role="alert" class="error" data-import-error></p>
 
 			<div class="fields down">
 				{{ forms.textarea({
@@ -103,6 +106,7 @@
 				<label class="type-select">
 					{{ forms.text({
 						name: "separator",
+						maxlength: 1,
 						placeholder: "Separator",
 						required: true
 					}) }}
@@ -150,7 +154,7 @@
 		{% for siteId, name in sites %}
 			<h3>{{ name }}</h3>
 
-			<form class="tableview" data-redirects="{{ siteId }}">
+			<form method="post" class="tableview" data-redirects="{{ siteId }}">
 				<table class="data fullwidth">
 					<thead>
 					<tr>

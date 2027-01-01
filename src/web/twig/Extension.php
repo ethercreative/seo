@@ -55,7 +55,7 @@ class Extension extends TwigExtension
 			if ($seo instanceof SeoData)
 				return $seo;
 
-		} catch (\Exception $e) {
+		} catch (\yii\base\UnknownPropertyException | \craft\errors\InvalidFieldException $e) {
 			return null;
 		}
 

@@ -21,13 +21,6 @@ class SeoSettings {
 	namespace = null;
 	csrf = null;
 	
-	// Variables: Static
-	// -------------------------------------------------------------------------
-	
-	static rowCb = null;
-	static table = null;
-	static row = null;
-	
 	// SeoSettings
 	// =========================================================================
 	
@@ -61,50 +54,24 @@ class SeoSettings {
 	// Helpers
 	// =========================================================================
 	
-	static EditableTable (tableId, addButtonId, rowCb) {
-		const noop = () => {};
-		SeoSettings.rowCb = typeof rowCb === typeof noop ? rowCb : noop;
-		SeoSettings.table =
-			document.getElementById(tableId).getElementsByTagName("tbody")[0];
-		SeoSettings.row = SeoSettings.table.firstElementChild.cloneNode(true);
-		SeoSettings.table.firstElementChild.remove();
-		
-		SeoSettings.row.classList.remove("hidden");
-		
-		const deleteButtons = SeoSettings.table.getElementsByClassName("delete");
-		let i = deleteButtons.length;
-		while (i--) {
-			const btn = deleteButtons[i];
-			btn.addEventListener("click", () => {
-				btn.parentNode.parentNode.remove();
-				SeoSettings.rowCb();
-			});
-		}
-		
+	static EditableTable (tableId, addButtonId) {
+		const table = document.getElementById(tableId).tBodies[0];
+		const template = table.querySelector("template");
+		let next = table.rows.length + 1;
+
+		table.addEventListener("click", event => {
+			const button = event.target.closest(".delete");
+			if (button) button.closest("tr").remove();
+		});
 		document.getElementById(addButtonId).addEventListener("click", () => {
-			SeoSettings.addRowToEditableTable();
+			const row = template.content.cloneNode(true);
+			for (const input of row.querySelectorAll("[name]"))
+				input.name = input.name.replace("{i}", next);
+			next++;
+			table.appendChild(row);
 		});
 	}
-	
-	static addRowToEditableTable () {
-		const newRow = SeoSettings.row.cloneNode(true);
-		
-		newRow.innerHTML =
-			newRow.innerHTML.replace(
-				/{i}/g,
-				SeoSettings.table.childNodes.length - 2
-			);
-		
-		newRow.getElementsByClassName("delete")[0].addEventListener("click", () => {
-			newRow.remove();
-			SeoSettings.rowCb();
-		});
-		
-		SeoSettings.table.appendChild(newRow);
-		
-		SeoSettings.rowCb();
-	}
-	
+
 }
 
 window.SeoSettings = SeoSettings;

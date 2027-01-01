@@ -36,6 +36,8 @@ export default class KeywordChecklist {
 	constructor (namespace, SEO) {
 		this.namespace = namespace;
 		this.SEO = SEO;
+		this.preview = new EntryMarkup(SEO.editor, SEO.form);
+		this.version = 0;
 		
 		this.bar = document.getElementById(`${namespace}KeywordBar`);
 		this.checklist = document.getElementById(`${namespace}KeywordChecklist`);
@@ -51,13 +53,19 @@ export default class KeywordChecklist {
 	 * @param {Function} onNewRating
 	 */
 	calculate (keyword, onNewRating) {
-		EntryMarkup.update().then(content => {
+		const version = ++this.version;
+		if (typeof keyword !== "string" || !keyword.trim() || keyword.length > 512) {
+			this.checklist.textContent = "Choose a keyword of up to 512 characters to analyse.";
+			return Promise.resolve();
+		}
+		return this.preview.update().then(content => {
+			if (version !== this.version) return;
 			this.ratings = [];
 			this.keyword = keyword;
 			this.keywordLower = keyword.toLowerCase();
 			
 			// Remove line breaks, tabs, and surplus spaces from page text
-			this.text = content.textContent.replace(
+			this.text = content.text.replace(
 				/(\r\n|\r|\n|\t+)/gmi,
 				''
 			);
@@ -110,7 +118,8 @@ export default class KeywordChecklist {
 
 			let overallRating = 'poor';
 
-			if (this.ratingOccurrence.poor === this.ratingOccurrence.average === this.ratingOccurrence.good)
+			if (this.ratingOccurrence.poor === this.ratingOccurrence.average &&
+				this.ratingOccurrence.average === this.ratingOccurrence.good)
 				overallRating = 'average';
 
 			else if (this.ratingOccurrence.good > ratingSum / 2)
@@ -133,11 +142,9 @@ export default class KeywordChecklist {
 			
 			// Run the callback
 			onNewRating(overallRating);
-		}).catch(err => {
-			// eslint-disable-next-line no-console
-			console.error(err);
-			// TODO: Disable checklist, show error overlaying
-			// Note to self: This also catches JS errors
+		}).catch(() => {
+			if (version !== this.version) return;
+			this.checklist.textContent = "Preview unavailable. Edit the entry to retry.";
 		});
 	}
 	
@@ -145,6 +152,7 @@ export default class KeywordChecklist {
 	 * Clears the checklist
 	 */
 	clear (onEmptyRating) {
+		this.version++;
 		// Clear bar
 		let i = this.bar.children.length;
 		while (i--) {
@@ -312,13 +320,7 @@ export default class KeywordChecklist {
 	 * Judge keyword in first paragraph
 	 */
 	judgeFirstParagraph () {
-		const p = this.content.querySelector('p')
-			, pInMain = this.content.querySelector('main p')
-			, pInArticle = this.content.querySelector('article p');
-
-		const c = p => p && p.textContent.toLowerCase().indexOf(this.keywordLower) > -1;
-
-		if (c(p) || c(pInMain) || c(pInArticle)) {
+		if (this.content.paragraphs.some(p => p.toLowerCase().includes(this.keywordLower))) {
 			this.addRating(
 				SEO_RATING.GOOD,
 				SEO_REASONS.firstParagraphSuccess
@@ -338,7 +340,7 @@ export default class KeywordChecklist {
 	 * TODO: Look into <picture> & <figure> tag effect on SEO
 	 */
 	judgeImages () {
-		const imgs = this.content.getElementsByTagName('img');
+		const imgs = this.content.images;
 		
 		if (!imgs.length) return;
 		
@@ -346,7 +348,7 @@ export default class KeywordChecklist {
 			i = imgs.length;
 		
 		while (i--) {
-			let alt = imgs[i].getAttribute('alt');
+			let alt = imgs[i];
 			if (alt && alt.toLowerCase().indexOf(this.keywordLower) > -1)
 				withKeywordAlt++;
 		}
@@ -389,11 +391,11 @@ export default class KeywordChecklist {
 	 * TODO: Should this be counting instead just seeing if one exists?
 	 */
 	judgeLinks () {
-		const a = this.content.getElementsByTagName('a');
+		const a = this.content.links;
 		
 		if (!a.length) return;
 		
-		for (let i = 0; i < a.length; i++) if (isExternalUrl(a[i].href)) {
+		for (let i = 0; i < a.length; i++) if (isExternalUrl(a[i], this.content.base)) {
 			this.addRating(
 				SEO_RATING.GOOD,
 				SEO_REASONS.linksSuccess
@@ -411,7 +413,7 @@ export default class KeywordChecklist {
 	 * Judge the number of headings (and their level) that contain the keyword
 	 */
 	judgeHeadings () {
-		const headings = this.content.querySelectorAll('h1, h2, h3, h4, h5, h6');
+		const headings = this.content.headings;
 		
 		if (!headings.length) return;
 		
@@ -422,10 +424,10 @@ export default class KeywordChecklist {
 		while (i--) {
 			let h = headings[i];
 			
-			if (h.textContent.toLowerCase().indexOf(this.keywordLower) === -1)
+			if (h.text.toLowerCase().indexOf(this.keywordLower) === -1)
 				continue;
 			
-			if (['h1', 'h2'].indexOf(h.nodeName.toLowerCase()) > -1) primary++;
+			if (['h1', 'h2'].indexOf(h.tag) > -1) primary++;
 			else secondary++;
 		}
 		
@@ -456,14 +458,14 @@ export default class KeywordChecklist {
 	 */
 	judgeDensity () {
 		const words = this.stats.words()
-			, keyword = ~~this.keywordLower.indexOf(' ')
+			, keyword = this.keywordLower.includes(' ')
 				? this.keywordLower.split(' ')
 				: this.keywordLower;
 		
 		const keyCount = countInArray(words, keyword)
 			, reduceWordCount = Array.isArray(keyword) ? keyword.length : 0;
 		
-		const wordsLength = words.length - reduceWordCount;
+		const wordsLength = Math.max(1, words.length - reduceWordCount);
 		
 		const keyPercent = +(
 			100 + (
@@ -579,4 +581,3 @@ export default class KeywordChecklist {
 	};
 	
 }
-

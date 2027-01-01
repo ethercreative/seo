@@ -16,9 +16,12 @@
 	<meta property="og:url" content="{{ seo.absolute }}" />
 	<meta property="og:type" content="website" />
 	<meta property="og:title" content="{{ fb.title }}" />
-	<meta property="og:image" content="{{ craft.seo.facebookImage(fb.image) }}" />
-	<meta property="og:image:width" content="1200" />
-	<meta property="og:image:height" content="630" />
+	{% set fbImage = craft.seo.facebookImage(fb.image) %}
+	{% if fbImage %}
+		<meta property="og:image" content="{{ fbImage }}" />
+		<meta property="og:image:width" content="1200" />
+		<meta property="og:image:height" content="630" />
+	{% endif %}
 	<meta property="og:description" content="{{ fb.description }}" />
 	<meta property="og:site_name" content="{{ siteName }}" />
 	<meta property="og:locale" content="{{ locale|replace('-', '_') }}" />
@@ -32,7 +35,8 @@
 	<meta name="twitter:url" content="{{ seo.absolute }}" />
 	<meta name="twitter:title" content="{{ tw.title }}" />
 	<meta name="twitter:description" content="{{ tw.description }}" />
-	<meta name="twitter:image" content="{{ craft.seo.twitterImage(tw.image) }}" />
+	{% set twImage = craft.seo.twitterImage(tw.image) %}
+	{% if twImage %}<meta name="twitter:image" content="{{ twImage }}" />{% endif %}
 
 	{% if seo.robots -%}
 		<meta name="robots" content="{{ seo.robots }}" />
@@ -42,5 +46,5 @@
 	{% endif %}
 
 	<link rel="home" href="{{ siteUrl }}" />
-	<link rel="canonical" href="{{ seo.canonical }}">
+	{% if seo.canonical %}<link rel="canonical" href="{{ seo.canonical }}">{% endif %}
 {# SEO End #}

@@ -39,7 +39,7 @@ class Sitemap extends Model
 
 		$rules[] = [
 			['group', 'url', 'frequency'],
-			'string',
+			'string', 'max' => 255,
 		];
 
 		$rules[] = [
@@ -61,7 +61,13 @@ class Sitemap extends Model
 				'sections',
 				'categories',
 				'customUrls',
+				'productTypes',
 			],
+		];
+
+		$rules[] = [
+			'frequency', 'in', 'strict' => true,
+			'range' => ['always', 'hourly', 'daily', 'weekly', 'monthly', 'yearly', 'never'],
 		];
 
 		return $rules;

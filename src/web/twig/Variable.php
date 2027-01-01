@@ -4,10 +4,9 @@ namespace ether\seo\web\twig;
 
 use Craft;
 use craft\elements\Asset;
-use craft\helpers\Template;
+use ether\seo\helpers\PublicUrl;
 use craft\helpers\UrlHelper;
 use ether\seo\models\data\SeoData;
-use Twig\Markup;
 use yii\base\Exception;
 
 class Variable
@@ -50,7 +49,7 @@ class Variable
 	/**
 	 * @param Asset|int|string|null $image
 	 *
-	 * @return Markup|string
+	 * @return string
 	 * @throws Exception
 	 */
 	public function twitterImage ($image)
@@ -64,7 +63,7 @@ class Variable
 	/**
 	 * @param Asset|int|string|null $image
 	 *
-	 * @return Markup|string
+	 * @return string
 	 * @throws Exception
 	 */
 	public function facebookImage ($image)
@@ -79,7 +78,7 @@ class Variable
 	 * @param Asset|int|string|null $image
 	 * @param array      $transform
 	 *
-	 * @return Markup|string
+	 * @return string
 	 * @throws Exception
 	 */
 	private function _socialImage ($image, array $transform)
@@ -88,10 +87,17 @@ class Variable
 			return '';
 
 		if (is_array($image))
-			$image = $image['id'];
+			$image = $image['id'] ?? $image[0] ?? null;
+		if (is_array($image))
+			$image = $image['id'] ?? null;
+		if (!$image)
+			return '';
 
-		if (!($image instanceof Asset))
-			$image = Craft::$app->assets->getAssetById((int) $image);
+		if (!($image instanceof Asset)) {
+			if (!is_int($image) && !(is_string($image) && ctype_digit($image)))
+				return '';
+			$image = Craft::$app->assets->getAssetById((int)$image);
+		}
 
 		if (!$image)
 			return '';
@@ -101,10 +107,13 @@ class Variable
 		if ($transformUrl === null)
 			return '';
 
-		if ($transformUrl && strpos($transformUrl, 'http') === false)
+		$transformUrl = Craft::parseEnv($transformUrl);
+		if (!is_string($transformUrl))
+			return '';
+		if (str_starts_with($transformUrl, '/'))
 			$transformUrl = UrlHelper::urlWithScheme($transformUrl, (Craft::$app->getRequest()->getIsSecureConnection()? 'https': 'http'));
 
-		return Template::raw(Craft::parseEnv($transformUrl));
+		return PublicUrl::clean($transformUrl);
 	}
 
 }

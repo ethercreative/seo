@@ -5,14 +5,15 @@ namespace ether\seo\services;
 use Craft;
 use craft\base\Component;
 use craft\events\ExceptionEvent;
-use craft\helpers\ArrayHelper;
+use ether\seo\helpers\PublicUrl;
+use ether\seo\models\Redirect;
 use craft\helpers\UrlHelper;
 use ether\seo\records\RedirectRecord;
 use Exception;
 use Throwable;
 use Twig\Error\RuntimeError;
 use yii\base\ExitException;
-use yii\db\StaleObjectException;
+use RuntimeException;
 use yii\web\HttpException;
 
 class RedirectsService extends Component
@@ -79,8 +80,7 @@ class RedirectsService extends Component
 	{
 		if ($currentSiteOnly)
 			return RedirectRecord::find()->where(
-				'[[siteId]] IS NULL OR [[siteId]] = ' .
-				Craft::$app->sites->currentSite->id
+				['or', ['siteId' => null], ['siteId' => Craft::$app->sites->currentSite->id]]
 			)->orderBy('order asc')->all();
 
 		return array_reduce(
@@ -112,177 +112,208 @@ class RedirectsService extends Component
 	{
 		$redirects = $this->findAllRedirects(true);
 
-		foreach ($redirects as $redirect)
-		{
-			$to = false;
+		foreach ($redirects as $redirect) {
+			$target = $redirect['to'];
+			if (trim($redirect['uri'], '/') !== $path) {
+				$pattern = $this->_isRedirectRegex($redirect['uri']);
+				if (!$pattern)
+					continue;
 
-			if (trim($redirect['uri'], '/') == $path)
-				$to = $redirect['to'];
-
-			elseif ($uri = $this->_isRedirectRegex($redirect['uri']))
-				if (preg_match($uri, $path))
-					$to = preg_replace($uri, $redirect['to'], $path);
-
-			if ($to)
-			{
-				return [
-					'to' => strpos($to, '://') !== false
-						? $to
-						: UrlHelper::siteUrl($to),
-					'type' => $redirect['type'],
-				];
+				$target = preg_replace($pattern, $target, $path, -1, $matches);
+				if (!$matches || $target === null)
+					continue;
 			}
+
+			// A relative rule must stay relative even after capture substitution.
+			$local = !preg_match('~^https?://~i', $redirect['to']);
+			if (!PublicUrl::valid($target, $local) ||
+				!in_array((string)$redirect['type'], ['301', '302'], true))
+				continue;
+
+			if (!$local && (parse_url($target, PHP_URL_HOST) !== parse_url($redirect['to'], PHP_URL_HOST) ||
+				parse_url($target, PHP_URL_PORT) !== parse_url($redirect['to'], PHP_URL_PORT)))
+				continue;
+
+			$url = $local ? UrlHelper::siteUrl($target) : $target;
+			if (PublicUrl::valid($url))
+				return ['to' => $url, 'type' => (int)$redirect['type']];
 		}
 
 		return false;
 	}
 
-	// Save / Update / Delete
-	// -------------------------------------------------------------------------
-
-	/**
-	 * Saves the redirect
-	 *
-	 * @param int      $order
-	 * @param string   $uri
-	 * @param string   $to
-	 * @param string   $type
-	 * @param null     $siteId
-	 * @param int|null $id
-	 *
-	 * @return array|int|string
-	 */
-	public function save ($order, $uri, $to, $type, $siteId = null, $id = null)
+	private function integer ($value, int $min = 1): bool
 	{
-		if ($siteId === 'null')
-			$siteId = null;
-
-		if ($id)
-		{
-			$record = RedirectRecord::findOne(compact('id'));
-
-			if (!$record)
-				return 'Unable to find redirect with ID: ' . $id;
-		}
-		else
-		{
-			// Find case in-sensitive
-			$b = Craft::$app->getDb()->getIsMysql() ? 'BINARY ' : '';
-			$existing = RedirectRecord::find()
-				->where($b . '[[uri]]=:uri', ['uri' => $uri])
-				->andWhere(['siteId' => $siteId])
-				->one();
-
-			if ($existing)
-				return 'A redirect with that URI already exists!';
-
-			$record = new RedirectRecord();
-		}
-
-		$record->order  = $order;
-		$record->uri    = $uri;
-		$record->to     = $to;
-		$record->type   = $type;
-		if ($siteId !== false)
-			$record->siteId = $siteId;
-
-		if (!$record->save())
-			return $record->getErrors();
-
-		return $record->id;
+		return (is_int($value) || is_string($value)) &&
+			filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => $min]]) !== false;
 	}
 
-	/**
-	 * Bulk creates redirects
-	 *
-	 * @param      $redirects
-	 * @param      $separator
-	 * @param      $type
-	 * @param      $siteId
-	 *
-	 * @return array
-	 */
-	public function bulk ($redirects, $separator, $type, $siteId)
+	private function validateRedirect ($order, $uri, $to, $type, $siteId): Redirect|string
 	{
+		if (!is_string($uri) || !is_string($to) || !is_scalar($type) ||
+			!$this->integer($order, 0) || preg_match('/[\x00-\x1f\x7f]/', $uri))
+			return 'Invalid redirect fields.';
+
 		if ($siteId === 'null')
 			$siteId = null;
+		if ($siteId !== null && (!$this->integer($siteId) ||
+			!Craft::$app->sites->getSiteById((int)$siteId)))
+			return 'Choose an existing site.';
 
-		$rawRedirects = array_map(function ($line) use ($separator) {
-			return str_getcsv($line, $separator);
-		}, explode(PHP_EOL, $redirects));
+		$model = new Redirect([
+			'order' => (int)$order,
+			'uri' => trim($uri),
+			'to' => trim($to),
+			'type' => (string)$type,
+			'siteId' => $siteId === null ? null : (int)$siteId,
+		]);
+		if (!$model->validate())
+			return 'Check the path, destination, status and order.';
+		if (!PublicUrl::valid($model->to) || preg_match('~^https?://[^/?#]*\$~i', $model->to))
+			return 'Use a site path or an HTTP(S) destination.';
+		if (!$this->_isRedirectRegex($model->uri))
+			return 'Invalid redirect pattern.';
 
-		$newFormatted = [];
+		return $model;
+	}
 
-		$order = RedirectRecord::find()->where(['siteId' => $siteId])->count();
+	private function persist (Redirect $model, RedirectRecord $record): array
+	{
+		$values = $model->getAttributes(['uri', 'to', 'order', 'type', 'siteId']);
+		$record->setAttributes($values, false);
+		if (!$record->save())
+			throw new RuntimeException('Could not save redirect.');
+		return ['id' => $record->id] + $values;
+	}
 
-		foreach ($rawRedirects as $redirect)
-		{
-			$record = new RedirectRecord();
-			$record->order = $order++;
-			$record->uri = $redirect[0];
-			$record->to = $redirect[1];
-			$record->type = array_key_exists(2, $redirect) ? $redirect[2] : $type;
-			$record->siteId = $siteId;
-			$record->save();
+	// Keep the public service return type (ID or error) for existing callers.
+	public function save ($order, $uri, $to, $type, $siteId = null, $id = null, &$saved = null)
+	{
+		if ($id !== null && !$this->integer($id))
+			return 'Invalid redirect ID.';
 
-			$newFormatted[] = [
-				'id'     => $record->id,
-				'order'  => $record->order,
-				'uri'    => $record->uri,
-				'to'     => $record->to,
-				'type'   => $record->type,
-				'siteId' => $record->siteId,
-			];
+		try {
+			$record = $id === null ? new RedirectRecord() : RedirectRecord::findOne((int)$id);
+			if (!$record)
+				return 'Redirect no longer exists.';
+
+			// Older versions displayed site 0 as “All Sites”.
+			if ($siteId === false)
+				$siteId = $record->siteId ?: null;
+			$model = $this->validateRedirect($order, $uri, $to, $type, $siteId);
+			if (is_string($model))
+				return $model;
+
+			// Preserve case-sensitive URI matching on both database drivers.
+			$existing = RedirectRecord::find()->where(['uri' => $model->uri, 'siteId' => $model->siteId]);
+			foreach ($existing->all() as $other) {
+				if ($other->uri === $model->uri && $other->id != $record->id)
+					return 'A redirect with that URI already exists!';
+			}
+
+			$saved = $this->persist($model, $record);
+			return $saved['id'];
+		} catch (Throwable $e) {
+			Craft::error('Redirect save failed.', __METHOD__);
+			return 'Could not save redirect.';
 		}
+	}
 
-		return [$newFormatted, false];
+	public function bulk ($redirects, $separator, $type, $siteId)
+	{
+		if (!is_string($redirects) || !is_string($separator) || strlen($separator) !== 1 ||
+			in_array($separator, ["\r", "\n", "\0", '"'], true))
+			return [[], 'Use a single CSV separator.'];
+
+		if ($siteId === 'null')
+			$siteId = null;
+		if ($siteId !== null && !$this->integer($siteId))
+			return [[], 'Invalid site.'];
+
+		$lines = preg_split('/\r\n|\r|\n/', trim($redirects, "\r\n"));
+		if (count($lines) > 10000)
+			return [[], 'Import at most 10,000 redirects per batch.'];
+
+		$existing = RedirectRecord::find()->where(['siteId' => $siteId]);
+		$seen = array_fill_keys($existing->select('uri')->column(), true);
+		$order = (int)($existing->max('[[order]]') ?? -1) + 1;
+		$models = [];
+		foreach ($lines as $index => $line) {
+			if (trim($line) === '')
+				continue;
+			$prefix = 'Row ' . ($index + 1) . ': ';
+			$row = str_getcsv($line, $separator, '"', '');
+			if (count($row) < 2 || count($row) > 3 || substr_count($line, '"') % 2)
+				return [[], $prefix . 'Expected a path, destination and optional status.'];
+
+			$model = $this->validateRedirect($order++, $row[0], $row[1], $row[2] ?? $type, $siteId);
+			if (is_string($model))
+				return [[], $prefix . $model];
+			if (isset($seen[$model->uri]))
+				return [[], $prefix . 'Duplicate path.'];
+			$seen[$model->uri] = true;
+			$models[] = $model;
+		}
+		if (!$models)
+			return [[], 'No redirects to import.'];
+
+		try {
+			$saved = Craft::$app->getDb()->transaction(function () use ($models) {
+				$rows = [];
+				foreach ($models as $model)
+					$rows[] = $this->persist($model, new RedirectRecord());
+				return $rows;
+			});
+			return [$saved, false];
+		} catch (Throwable $e) {
+			Craft::error('Redirect import rolled back.', __METHOD__);
+			return [[], 'Could not save the batch. No redirects imported.'];
+		}
 	}
 
 	public function sort ($order)
 	{
-		$table = RedirectRecord::$tableName;
+		if (!is_array($order) || !$order)
+			return 'Invalid redirect order.';
 
-		$db = Craft::$app->getDb();
-		$transaction = $db->beginTransaction();
+		$positions = [];
+		foreach ($order as $row) {
+			if (!is_array($row) || !$this->integer($row['id'] ?? null) ||
+				!$this->integer($row['order'] ?? null, 0) || isset($positions[$row['id']]))
+				return 'Invalid redirect order.';
+			$positions[$row['id']] = (int)$row['order'];
+		}
+		if (count(array_unique($positions)) !== count($positions))
+			return 'Duplicate redirect position.';
 
 		try {
-			foreach ($order as $row) {
-				$db->createCommand()
-				   ->update($table, ['order' => $row['order']], ['id' => $row['id']])
-				   ->execute();
-			}
-
-			$transaction->commit();
-		} catch (Exception $e) {
-			$transaction->rollBack();
-			return $e->getMessage();
+			Craft::$app->getDb()->transaction(function () use ($positions) {
+				$records = RedirectRecord::findAll(array_keys($positions));
+				if (count($records) !== count($positions))
+					throw new RuntimeException();
+				foreach ($records as $record) {
+					$record->order = $positions[$record->id];
+					if ($record->siteId != $records[0]->siteId || !$record->save())
+						throw new RuntimeException();
+				}
+			});
+			return false;
+		} catch (Throwable $e) {
+			return 'Unable to save order. Refresh the redirect list.';
 		}
-
-		return false;
 	}
 
-	/**
-	 * Deletes the redirect with the given ID
-	 *
-	 * @param int $id
-	 *
-	 * @return bool|string
-	 * @throws Exception
-	 * @throws Throwable
-	 * @throws StaleObjectException
-	 */
 	public function delete ($id)
 	{
-		$redirect = false;
-
+		if (!$this->integer($id))
+			return 'Invalid redirect ID.';
 		try {
-			$redirect = RedirectRecord::findOne(compact('id'))->delete();
-		} catch (\Exception $e) {}
-
-		if ($redirect === false)
-			return 'Unable find redirect with ID: ' . $id;
-
-		return false;
+			if (RedirectRecord::findOne((int)$id)?->delete() === 1)
+				return false;
+		} catch (Throwable $e) {
+			Craft::error('Redirect deletion failed.', __METHOD__);
+		}
+		return 'Could not delete redirect.';
 	}
 
 	// Private Methods
@@ -300,8 +331,13 @@ class RedirectsService extends Component
 	 */
 	private function _isRedirectRegex ($uri)
 	{
-		// If the URI doesn't look like a regex...
-		if (preg_match('/\/(.*)\/([g|m|i|x|X|s|u|U|A|J|D]+)/m', $uri) === 0)
+		// A normal path can also end in a segment like "/us". Only treat
+		// it as delimited if it is a complete pattern with valid modifiers.
+		$explicit = preg_match('~^/.+/[imsxXuUAJDnSr]+$~D', $uri) && @preg_match($uri, '') !== false;
+		if (!$explicit && preg_match('~^/\^.*?/[a-z]*$~iD', $uri))
+			return false;
+
+		if (!$explicit)
 		{
 			// Escape all non-escaped `?` not inside parentheses
 			$i = preg_match_all(
@@ -332,14 +368,12 @@ class RedirectsService extends Component
 			}
 		}
 
-		// Check if contains a valid regex
-		if (@preg_match($uri, null) === false)
+		// Keep the documented implicit, case-insensitive syntax as well as
+		// explicit delimited patterns. Validate the exact expression used at runtime.
+		if (!$explicit && @preg_match($uri, '') === false)
 			$uri = '/^' . $uri . '$/i';
-
-		if (@preg_match($uri, null) !== false)
-			return $uri;
-
-		return false;
+		$pattern = $uri[0] . '(*LIMIT_MATCH=100000)(*LIMIT_DEPTH=1000)' . substr($uri, 1);
+		return @preg_match($pattern, '') !== false ? $pattern : false;
 	}
 
 }

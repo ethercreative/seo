@@ -34,6 +34,7 @@
 } %}
 
 {% block content %}
+	{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 	{% namespace namespace %}
 
 		{# Start: Sections #}
@@ -179,6 +180,7 @@
 		<br>
 
 		{# Start: Product Types #}
+		<input type="hidden" name="productTypes" value="">
 		{% if productTypes|length %}
 			<div class="field">
 				<div class="heading">
@@ -187,7 +189,7 @@
 				</div>
 			</div>
 
-			<input type="hidden" name="categories" value="">
+
 
 			<table class="data fullwidth">
 				<thead>
@@ -282,7 +284,8 @@
 			</tr>
 			</thead>
 			<tbody>
-			<tr class="hidden">
+			<template>
+			<tr>
 				<td class="seo--custom-url-td">
 					<input
 						type="hidden"
@@ -295,7 +298,7 @@
 						value="-1"
 					/>
 					<input
-						class="seo--custom-url-input"
+						class="seo--custom-url-input" maxlength="255" required
 						placeholder="URL"
 						name="customUrls[{i}][url]"
 					/>
@@ -326,6 +329,7 @@
 				</td>
 			</tr>
 
+			</template>
 			{% if sitemap.customUrls is defined %}
 				{% for custom in sitemap.customUrls %}
 					<tr data-id="{{ loop.index }}">
@@ -340,7 +344,7 @@
 								value="{{ custom.id }}"
 							/>
 							<input
-								class="seo--custom-url-input"
+								class="seo--custom-url-input" maxlength="255" required
 								placeholder="URL"
 								type="text"
 								name="customUrls[{{ loop.index }}][url]"
@@ -382,6 +386,7 @@
 		<div class="btngroup">
 			<input type="button" class="btn submit" value="Add a URL" id="addCustomUrl" />
 		</div>
-		{# End: Custom #}
+		{# Last field marks a complete post, including an intentionally empty custom list. #}
+		<input type="hidden" name="revision" value="{{ revision }}">
 	{% endnamespace %}
 {% endblock %}

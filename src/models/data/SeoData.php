@@ -15,6 +15,7 @@ use craft\helpers\Json;
 use craft\helpers\UrlHelper;
 use craft\web\View;
 use ether\seo\fields\SeoField;
+use ether\seo\helpers\PublicUrl;
 use ether\seo\models\Settings;
 use ether\seo\Seo;
 use Twig\Markup;
@@ -100,7 +101,14 @@ class SeoData extends BaseObject
 
 	public function __construct (SeoField $seo = null, ElementInterface $element = null, array $config = [])
 	{
-		// TODO: There is a LOT going on here, needs to be improved
+		// Only the template helper supplies an override object. Stored field data
+		// can contain legacy names, but never arbitrary object configuration.
+		if (!$seo && is_array($config['overrideObject'] ?? null))
+			$this->_overrideObject = $config['overrideObject'];
+		$config = array_intersect_key($config, array_flip([
+			'title', 'titleRaw', 'description', 'descriptionRaw', 'social',
+			'advanced', 'keyword', 'keywords', 'score',
+		]));
 
 		$this->_handle = $seo !== null ? $seo->handle : null;
 		$this->_element = $element;
@@ -119,56 +127,30 @@ class SeoData extends BaseObject
 			$config['titleRaw'] = $config['titleRaw'][0];
 		}
 
-		if (
-			isset($config['titleRaw']) &&
-			(
-				($hasTitle = isset($config['title'])) ||
-				!is_array($config['titleRaw'])
-			)
-		) {
-			$template = $this->_getSetting('title');
-			$title    = $hasTitle ? $config['title'] : $config['titleRaw'];
-
-			// Find the first unlocked token
-			if (is_string($title) && !empty($template))
-			{
-				foreach ($template as $index => $tmpl)
-				{
-					if ($tmpl['locked'] != false && $tmpl['locked'] !== '0')
-						continue;
-
-					$title = [$template[$index]['key'] => $title];
-					break;
-				}
-			}
-
-			$config['titleRaw'] = $title;
-			unset($config['title']);
-		}
-
-		if (array_key_exists('title', $config))
-		{
-			$config['titleRaw'] = $config['title'];
-			unset($config['title']);
-		}
-
-		if (array_key_exists('titleRaw', $config))
-		{
-			if (is_string($config['titleRaw']))
-				$config['titleRaw'] = [$config['titleRaw']];
-			else
-				$config['titleRaw'] = array_filter($config['titleRaw']);
+		$title = $config['title'] ?? $config['titleRaw'] ?? [];
+		unset($config['title']);
+		$config['titleRaw'] = [];
+		foreach ($this->_getSetting('title') as $token) {
+			if (!empty($token['locked']))
+				continue;
+			$key = $token['key'];
+			$value = is_array($title) ? ($title[$key] ?? null) : $title;
+			if (is_scalar($value) && (string)$value !== '')
+				$config['titleRaw'][$key] = (string)$value;
+			if (!is_array($title))
+				break;
 		}
 
 		// Backwards compatibility for descriptions in SEO v3.4.x or lower
-		if (isset($config['description']))
-		{
-			$config['descriptionRaw'] = $config['description'];
-			unset($config['description']);
-		}
+		$description = $config['description'] ?? $config['descriptionRaw'] ?? '';
+		unset($config['description']);
+		$config['descriptionRaw'] = is_scalar($description) ? (string)$description : '';
+
+		if (!is_string($config['score'] ?? null))
+			$config['score'] = 'neutral';
 
 		// Backwards compatibility for Keywords in SEO v1 / Craft v2
-		if (isset($config['keyword']))
+		if (array_key_exists('keyword', $config))
 		{
 			if (!empty($config['keyword'])) {
 				$config['keywords'] = [[
@@ -178,7 +160,7 @@ class SeoData extends BaseObject
 						'good' => 'good',
 						'ok'   => 'average',
 						'bad'  => 'poor',
-					][$config['score']],
+					][$config['score'] ?? ''] ?? 'neutral',
 				]];
 			}
 
@@ -189,26 +171,35 @@ class SeoData extends BaseObject
 		if (isset($config['keywords']) && is_string($config['keywords']))
 			$config['keywords'] = Json::decodeIfJson($config['keywords']);
 
-		// Merge social w/ defaults
-		if (isset($config['social']))
-		{
-			$this->social = array_merge($this->social, $config['social']);
-			unset($config['social']);
+		$ratings = ['neutral', 'good', 'average', 'poor'];
+		$this->keywords = [];
+		foreach (is_array($config['keywords'] ?? null) ? $config['keywords'] : [] as $item) {
+			if (!is_array($item) || !is_string($item['keyword'] ?? null))
+				continue;
+			$this->keywords[] = [
+				'keyword' => $item['keyword'],
+				'rating' => in_array($item['rating'] ?? null, $ratings, true) ? $item['rating'] : 'neutral',
+			];
 		}
+		unset($config['keywords']);
 
-		// Merge advanced w/ defaults
-		if (isset($config['advanced']))
-		{
-			$this->advanced = array_merge($this->advanced, $config['advanced']);
-			unset($config['advanced']);
+		$social = is_array($config['social'] ?? null) ? $config['social'] : [];
+		foreach ($this->social as $network => $_) {
+			$data = $social[$network] ?? null;
+			if ($data instanceof SocialData)
+				$this->social[$network] = $data;
+			elseif (is_array($data))
+				$this->social[$network] = array_intersect_key($data, array_flip([
+					'title', 'description', 'image', 'imageId', 'handle',
+				]));
 		}
+		unset($config['social']);
 
-		// Override Object
-		if (isset($config['overrideObject']))
-		{
-			$this->_overrideObject = $config['overrideObject'];
-			unset($config['overrideObject']);
-		}
+		$advanced = is_array($config['advanced'] ?? null) ? $config['advanced'] : [];
+		unset($config['advanced']);
+		$this->advanced['robots'] = self::directives($advanced['robots'] ?? []);
+		if (PublicUrl::valid($advanced['canonical'] ?? null))
+			$this->advanced['canonical'] = $advanced['canonical'];
 
 		parent::__construct($config);
 	}
@@ -239,7 +230,7 @@ class SeoData extends BaseObject
 		// Description
 		// ---------------------------------------------------------------------
 
-		if (!empty($this->descriptionRaw))
+		if ($this->descriptionRaw !== '')
 			$this->_renderedDescription = $this->descriptionRaw;
 
 		$this->_descriptionTemplate = $this->_getSetting('description');
@@ -271,8 +262,16 @@ class SeoData extends BaseObject
 		if (empty($this->advanced['robots']))
 			$this->advanced['robots'] = Seo::$i->getSettings()->robots ?? [];
 
-		// Filter out empty robots
-		$this->advanced['robots'] = array_filter($this->advanced['robots']);
+		$this->advanced['robots'] = self::directives($this->advanced['robots']);
+	}
+
+	private static function directives ($values): array
+	{
+		$allowed = ['noindex', 'nofollow', 'noarchive', 'nosnippet', 'notranslate', 'noimageindex'];
+		return array_values(array_unique(array_filter(
+			is_array($values) ? $values : [],
+			static fn ($value) => in_array($value, $allowed, true)
+		)));
 	}
 
 	// Getters / Setters
@@ -284,7 +283,7 @@ class SeoData extends BaseObject
 	 */
 	public function getTitle ()
 	{
-		if (!$this->_renderedTitle) {
+		if ($this->_renderedTitle === null) {
 			$this->_renderedTitle = $this->_render(
 				$this->_titleTemplate,
 				['_seoTitleValues' => $this->_titleValues] + $this->_getVariables()
@@ -328,7 +327,7 @@ class SeoData extends BaseObject
 	 */
 	public function getDescription ()
 	{
-		if (!$this->_renderedDescription) {
+		if ($this->_renderedDescription === null) {
 			$this->_renderedDescription = $this->_render(
 				$this->_descriptionTemplate,
 				$this->_getVariables()
@@ -374,26 +373,18 @@ class SeoData extends BaseObject
 		if (empty($this->advanced['canonical'])) {
 			$fullPathWithPagination = Craft::$app->request->getFullPath();
 			$pathInfo = Craft::$app->request->getPathInfo();
-			return ($subPath = strpos($fullPathWithPagination, $pathInfo . '/')) === false
+			$url = ($subPath = strpos($fullPathWithPagination, $pathInfo . '/')) === false
 				? UrlHelper::siteUrl($pathInfo)
 				: UrlHelper::siteUrl(substr($fullPathWithPagination, $subPath));
+		} else {
+			$url = UrlHelper::siteUrl($this->advanced['canonical']);
 		}
-
-		return UrlHelper::siteUrl($this->advanced['canonical']);
+		return PublicUrl::clean($url);
 	}
 
 	public function getAbsolute ()
 	{
-		$url = filter_var(Craft::$app->getRequest()->getAbsoluteUrl(), FILTER_SANITIZE_URL);
-		$query = parse_url($url, PHP_URL_QUERY);
-		parse_str($query, $parts);
-
-		if (empty($parts)) return $url;
-
-		// Remove token param
-		unset($parts[Craft::$app->getConfig()->general->tokenParam]);
-
-		return rtrim(preg_replace('/\?([^#]*)/m', '?' . http_build_query($parts), $url), '?');
+		return PublicUrl::clean(Craft::$app->getRequest()->getAbsoluteUrl());
 	}
 
 	// Helpers
@@ -492,7 +483,10 @@ class SeoData extends BaseObject
 
 		if ($this->_element !== null)
 		{
-			foreach ($this->_element->getFieldLayout()->getCustomFields() as $field) {
+			foreach ($this->_element->getFieldLayout()?->getCustomFields() ?? [] as $field) {
+				// Resolving another SEO field here would recursively normalise both fields.
+				if ($field instanceof SeoField)
+					continue;
 				$name = $field->handle;
 
 				if ($name !== $this->_handle)
@@ -533,35 +527,23 @@ class SeoData extends BaseObject
 			return '';
 
 		try {
-			// If this is a CP request, render the title as if it was the frontend
-			if ($craft->request->isCpRequest)
-			{
-				$site   = $craft->sites->currentSite;
-				$tpMode = $craft->view->templateMode;
+			if (!$craft->request->isCpRequest || !$this->_element)
+				return $this->_renderObjectTemplate($template, $variables);
+
+			$site = $craft->sites->currentSite;
+			$mode = $craft->view->getTemplateMode();
+			try {
 				$craft->sites->setCurrentSite($this->_element->site);
 				$craft->view->setTemplateMode(View::TEMPLATE_MODE_SITE);
-
-				$ret = $this->_renderObjectTemplate(
-					$template,
-					$variables
-				);
-
+				return $this->_renderObjectTemplate($template, $variables);
+			} finally {
 				$craft->sites->setCurrentSite($site);
-				$craft->view->setTemplateMode($tpMode);
+				$craft->view->setTemplateMode($mode);
 			}
-			else
-			{
-				$ret = $this->_renderObjectTemplate(
-					$template,
-					$variables
-				);
-			}
-
 		} catch (\Exception $e) {
-			$ret = 'ERROR: ' . $e->getMessage();
+			Craft::warning('Unable to render SEO template (' . get_class($e) . ').', __METHOD__);
+			return '';
 		}
-
-		return $ret;
 	}
 
 	private function _renderObjectTemplate (string $template, mixed $object): string

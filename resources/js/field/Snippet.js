@@ -17,16 +17,15 @@ export default class Snippet {
 	// Properties
 	// =========================================================================
 
-	_dirtyTokens = {};
-	_observedInputs = [];
+	_dirtyTokens = Object.create(null);
+	version = 0;
 
 	constructor (namespace, SEO) {
 		this.namespace = namespace;
 		this.SEO = SEO;
 
-		this.mainForm = document.getElementById('main-form');
-		this.seoFields = document.querySelectorAll('div[data-type*="SeoField"]');
-		this.seoFieldCount = this.seoFields.length;
+		this.mainForm = SEO.form;
+		this.signal = SEO.controller.signal;
 
 		this.titleField = document.getElementById(`${namespace}Title`);
 		this.slugField  = document.getElementById(`${namespace}Slug`);
@@ -65,34 +64,23 @@ export default class Snippet {
 	 * (if it's a new entry, or we don't have a title)
 	 */
 	async title () {
+		for (const el of this.titleField.querySelectorAll("[data-default]"))
+			this._dirtyTokens[el.dataset.key] = !!el.textContent.trim() && el.textContent !== el.dataset.default;
+
 		this.titleObserver = new MutationObserver(this.onTitleEditableMutation);
 		this._observeTitleEditables();
 
-		const tokens = await this._renderTokens();
-		const titleTokens = this.titleField.children;
-		for (let i = 0, l = titleTokens.length; i < l; ++i) {
-			const el = titleTokens[i];
-			const key = el.dataset.key;
-
-			if (!tokens.hasOwnProperty(key))
-				continue;
-
-			this._dirtyTokens[key] = (
-				el.textContent.trim() !== "" &&
-				el.textContent !== tokens[key]
-			);
-		}
-
-		this.formObserver = new MutationObserver(debounce(this.onAnyChange, 500));
+		this.formObserver = new MutationObserver(this.onAnyChange);
 		this._observeMainForm();
-		this._observeAllInputs();
+		this.mainForm.addEventListener("input", event => this.onAnyChange([event]), {signal: this.signal});
+		await this.refresh(true);
 	}
 
 	/**
 	 * Sync up the SEO slug with crafts
 	 */
 	slug () {
-		const mainSlugField = document.getElementById('slug');
+		const mainSlugField = this.mainForm.querySelector('[name="slug"]');
 
 		// Skip if we don't have a slug field (i.e. the homepage)
 		if (!mainSlugField) return;
@@ -101,12 +89,12 @@ export default class Snippet {
 			this.slugField.textContent = mainSlugField.value;
 		};
 
-		mainSlugField.addEventListener('input', onSlugChange);
+		mainSlugField.addEventListener('input', onSlugChange, {signal: this.signal});
 
 		// Slug generation has a debounce that we need to account for to keep
 		// the slugs in sync
-		const title = document.getElementById('title');
-		title && title.addEventListener('input', debounce(onSlugChange, 500));
+		const title = this.mainForm.querySelector('[name="title"]');
+		title && title.addEventListener('input', debounce(onSlugChange, 500), {signal: this.signal});
 
 		// Sync straight away (see above in title() as to why)
 		onSlugChange();
@@ -148,7 +136,7 @@ export default class Snippet {
 		if (document.getElementById('tabs')) {
 			const tabs = document.querySelectorAll('#tabs a.tab');
 			for (let i = 0; i < tabs.length; i++) {
-				tabs[i].addEventListener('click', adjustHeight);
+				tabs[i].addEventListener('click', adjustHeight, {signal: this.signal});
 			}
 		}
 
@@ -156,10 +144,15 @@ export default class Snippet {
 		if (Craft.livePreview) {
 			Craft.livePreview.on('enter', adjustHeight);
 			Craft.livePreview.on('exit', adjustHeight);
+			const preview = Craft.livePreview;
+			this.signal.addEventListener("abort", () => {
+				preview.off("enter", adjustHeight);
+				preview.off("exit", adjustHeight);
+			});
 		}
 
 		// On window resize
-		window.addEventListener('resize', adjustHeight);
+		window.addEventListener('resize', adjustHeight, {signal: this.signal});
 
 		// Set initial height (extra delay to fix FF bug)
 		setTimeout(() => {
@@ -190,7 +183,7 @@ export default class Snippet {
 			this.titleObserver.disconnect();
 			this.titleObserver.takeRecords();
 
-			if (target !== null) {
+			if (target?.dataset?.key != null && target.nextElementSibling) {
 				const key = target.dataset.key;
 				this._dirtyTokens[key] = target.textContent.trim() !== '';
 
@@ -201,56 +194,52 @@ export default class Snippet {
 		});
 	};
 
-	onAnyChange = debounce(async (records) => {
-		// Skip if all changes occurred within an SEO field
-		let skip = true;
-
-		recordLoop:
-			for (let i = 0, l = records.length; i < l; ++i) {
-				for (let x = 0; x < this.seoFieldCount; ++x)
-					if (this.seoFields[x].contains(records[i].target))
-						continue recordLoop;
-
-				skip = false;
-				break;
-			}
-
-		if (skip)
+	onAnyChange = records => {
+		if (!records.some(({target}) => !(target.closest ? target : target.parentElement)?.closest(".seo--wrap")))
 			return;
+		this.version++;
+		this.schedule(records);
+	};
 
-		// Re-render tokens
+	schedule = debounce(() => this.refresh(false), 500);
 
-		this._unObserveAllInputs();
-
-		this.titleObserver.disconnect();
-		this.titleObserver.takeRecords();
-
-		this.formObserver.disconnect();
-		this.formObserver.takeRecords();
-
-		const tokens = await this._renderTokens();
-		const titleTokens = this.titleField.children;
-		for (let i = 0, l = titleTokens.length; i < l; ++i) {
-			const el = titleTokens[i];
-			const key = el.dataset.key;
-
-			if (!tokens.hasOwnProperty(key))
-				continue;
-
-			if (
-				~el.className.indexOf('locked')
-				|| el.textContent.trim() === ''
-				|| !this._dirtyTokens[key]
-			) el.textContent = tokens[key];
+	async refresh(initial) {
+		if (this.signal.aborted) return;
+		const version = ++this.version;
+		let tokens;
+		try {
+			tokens = await this._renderTokens();
+		} catch {
+			// A failed request must never replace an editor's saved text.
+			return;
 		}
+		if (version !== this.version || this.signal.aborted) return;
 
-		this._observeTitleEditables();
-		this._observeMainForm();
-		this._observeAllInputs();
-	});
+		// Keep observing user input during the request. Only pause for our own writes.
+		this.titleObserver.disconnect();
+		try {
+			for (const el of this.titleField.querySelectorAll("[data-key]")) {
+				const key = el.dataset.key;
+				if (initial) {
+					if (this._dirtyTokens[key] === undefined)
+						this._dirtyTokens[key] = !!el.textContent.trim() && el.textContent !== tokens[key];
+				} else if (typeof tokens[key] === "string" &&
+					(el.classList.contains("seo--snippet-title-locked") || !el.textContent.trim() ||
+					this._dirtyTokens[key] === false)) {
+					el.textContent = tokens[key];
+					if (el.nextElementSibling?.type === "hidden")
+						el.nextElementSibling.value = tokens[key];
+				}
+			}
+		} finally {
+			this._observeTitleEditables();
+		}
+	}
 
-	// Helpers
-	// =========================================================================
+	destroy() {
+		this.titleObserver.disconnect();
+		this.formObserver.disconnect();
+	}
 
 	static _getSelection (el) {
 		if (window.getSelection && document.createRange) {
@@ -322,20 +311,19 @@ export default class Snippet {
 	}
 
 	async _renderTokens () {
-		return new Promise(resolve => {
-			const fields = $(this.mainForm).serializeArray().reduce((a, b) => {
-				a[b.name] = b.value;
-				return a;
-			}, {});
-
-			if (fields.hasOwnProperty('action'))
-				delete fields.action;
-
-			Craft.postActionRequest('seo/seo/render-data', {
-				...this.SEO.options.renderData,
-				...fields,
-			}, resolve);
+		const data = new FormData();
+		const {fieldNamespace, renderData} = this.SEO.options;
+		const prefix = fieldNamespace.split(".").reduce((path, part) => path ? path + "[" + part + "]" : part);
+		for (const {name, value} of $(this.mainForm).serializeArray()) {
+			if (name === "title" || name === "slug" || name.startsWith(prefix + "[") ||
+				/^(postDate|expiryDate)(\[|$)/.test(name))
+				data.append(name, value);
+		}
+		data.set("seoPreview", renderData.seoPreview);
+		const response = await Craft.sendActionRequest("POST", "seo/seo/render-data", {
+			data, signal: this.signal,
 		});
+		return response.data || {};
 	}
 
 	_observeTitleEditables () {
@@ -362,32 +350,4 @@ export default class Snippet {
 			characterDataOldValue: true,
 		});
 	}
-
-	_observeAllInputs () {
-		// NOTE: Value changes shouldn't (I think) be detected by
-		// MutationObserver, but are in FF and Safari so this is causing a
-		// double render of the tokens. I'm leaving it in in-case those
-		// browsers change down the line.
-
-		this._observedInputs = this.mainForm.querySelectorAll('input, textarea, select');
-
-		for (let i = 0, l = this._observedInputs.length; i < l; ++i) {
-			const target = this._observedInputs[i];
-			target.addEventListener(
-				'input',
-				this.onAnyChange.bind(this, [{target}])
-			);
-		}
-	}
-
-	_unObserveAllInputs () {
-		for (let i = 0, l = this._observedInputs.length; i < l; ++i) {
-			const target = this._observedInputs[i];
-			target.removeEventListener(
-				'input',
-				this.onAnyChange.bind(this, [{target}])
-			);
-		}
-	}
-
 }

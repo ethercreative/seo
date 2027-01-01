@@ -122,7 +122,7 @@ class SeoField extends Field implements PreviewableFieldInterface
 		if (is_string($value))
 			$value = ['title' => $value];
 
-		return new SeoData($this, $element, $value ?? []);
+		return new SeoData($this, $element, is_array($value) ? $value : []);
 	}
 
 	/**
@@ -237,19 +237,20 @@ class SeoField extends Field implements PreviewableFieldInterface
 			: false;
 
 		$renderData = [
-			'seoPreview' => PreviewContext::sign($element, $this->handle),
+			'seoPreview' => PreviewContext::sign($element, $this->handle, $this->id),
 		];
 
-		$seoOptions = Json::encode(compact(
+		$fieldNamespace = $element->getFieldParamNamespace() ?: 'fields';
+		$seoOptions = Json::htmlEncode([$namespaceId, compact(
+			'fieldNamespace',
 			'hasPreview',
-			'previewAction',
 			'isNew',
 			'renderData'
-		));
+		)]);
 
 		$craft->view->registerAssetBundle(SeoFieldAsset::class);
 		$craft->view->registerJs(
-			"new SeoField('{$namespaceId}', {$seoOptions})"
+			"new SeoField(...{$seoOptions})"
 		);
 
 		return $craft->view->renderTemplate(
@@ -289,7 +290,7 @@ class SeoField extends Field implements PreviewableFieldInterface
 		$namespaceId = Html::namespaceId('', $namespace);
 
 		$view->registerAssetBundle(SeoFieldSettingsAsset::class);
-		$view->registerJs('new SeoFieldSettings("' . $namespaceId . '");');
+		$view->registerJs('new SeoFieldSettings(' . Json::htmlEncode($namespaceId) . ');');
 
 		return $view->renderTemplate(
 			'seo/_seo/settings',

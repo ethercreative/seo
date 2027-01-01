@@ -11,13 +11,14 @@ use yii\web\BadRequestHttpException;
 
 final class PreviewContext
 {
-	public static function sign (ElementInterface $element, string $handle): string
+	public static function sign (ElementInterface $element, string $handle, ?int $fieldId = null): string
 	{
 		$context = [
 			'elementType' => get_class($element),
 			'elementId' => $element->getId(),
 			'siteId' => $element->siteId,
 			'seoHandle' => $handle,
+			'fieldId' => $fieldId,
 			'fields' => $element->getFieldParamNamespace() ?: 'fields',
 		];
 
@@ -49,7 +50,20 @@ final class PreviewContext
 		if ($data === false)
 			throw new BadRequestHttpException('Invalid SEO preview context.');
 
-		return Json::decode($data);
+		$context = Json::decodeIfJson($data);
+		if (!is_array($context) || !array_key_exists('elementId', $context) ||
+			!is_int($context['siteId'] ?? null) || $context['siteId'] < 1)
+			throw new BadRequestHttpException('Invalid SEO preview context.');
+
+		foreach (['elementType', 'seoHandle', 'fields'] as $name) {
+			if (!is_string($context[$name] ?? null) || trim($context[$name]) === '')
+				throw new BadRequestHttpException('Invalid SEO preview context.');
+		}
+		foreach (['elementId', 'fieldId', 'sectionId', 'typeId', 'groupId', 'calendarId'] as $name) {
+			if (isset($context[$name]) && (!is_int($context[$name]) || $context[$name] < 1))
+				throw new BadRequestHttpException('Invalid SEO preview context.');
+		}
+		return $context;
 	}
 
 	// Signatures from other Craft forms or other users must not be reusable.

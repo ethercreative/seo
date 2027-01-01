@@ -30,9 +30,14 @@ class RedirectsController extends Controller
 		$this->requireCpRequest();
 		$this->requirePermission('manageRedirects');
 
-		// The CP sends POST, PUT and DELETE. Changes must never happen on a
-		// request method that skips CSRF validation.
-		if ($action->id !== 'index' && in_array($this->request->getMethod(), ['GET', 'HEAD', 'OPTIONS'], true))
+		$method = match ($action->id) {
+			'index' => ['GET', 'HEAD'],
+			'save', 'sort' => ['POST'],
+			'bulk' => ['PUT'],
+			'delete' => ['DELETE'],
+			default => [],
+		};
+		if (!in_array($this->request->getMethod(), $method, true))
 			throw new BadRequestHttpException('Invalid request method.');
 
 		return true;
@@ -49,9 +54,8 @@ class RedirectsController extends Controller
 		$csrf  = Craft::$app->request->csrfToken;
 
 		$this->view->registerAssetBundle(RedirectsAsset::class);
-		$this->view->registerJs(
-			"new SeoSettings('{$namespace}', 'redirects', ['{$csrfn}', '{$csrf}']);"
-		);
+		$args = \yii\helpers\Json::htmlEncode([$namespace, 'redirects', [$csrfn, $csrf]]);
+		$this->view->registerJs("new SeoSettings(...$args);");
 
 		$sites = ['null' => 'All Sites'];
 		foreach (Craft::$app->sites->getAllSites() as $site)
@@ -81,13 +85,14 @@ class RedirectsController extends Controller
 		$siteId = $request->getBodyParam('siteId', false);
 		$id     = $request->getBodyParam('id');
 
-		$err = Seo::$i->redirects->save($order, $uri, $to, $type, $siteId, $id);
+		$err = Seo::$i->redirects->save($order, $uri, $to, $type, $siteId, $id, $saved);
 
 		if (is_numeric($err))
 		{
 			return $this->asJson([
 				'success' => true,
 				'id' => $err,
+				'redirect' => $saved,
 			]);
 		}
 		else

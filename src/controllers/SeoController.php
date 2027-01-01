@@ -17,12 +17,13 @@ class SeoController extends Controller
 
 	public function actionIndex ()
 	{
-		$this->renderTemplate('seo/index');
+		$this->requireCpRequest();
+		return $this->renderTemplate('seo/index');
 	}
 
 	public function actionRobots ()
 	{
-		$settings = Seo::$i->getSettings();
+		$settings = clone Seo::$i->getSettings();
 
 		\Craft::$app->response->headers->set(
 			'Content-Type',
@@ -66,6 +67,8 @@ class SeoController extends Controller
 
 			if (!$element)
 				return $this->asJson([]);
+			if ($element->siteId !== $context['siteId'])
+				throw new ForbiddenHttpException();
 		} else {
 			$attributes = array_intersect_key($context, array_flip([
 				'siteId', 'sectionId', 'typeId', 'groupId', 'calendarId',
@@ -89,7 +92,8 @@ class SeoController extends Controller
 			throw new ForbiddenHttpException();
 
 		$field = $element->getFieldLayout()?->getFieldByHandle($handle);
-		if (!$field instanceof SeoField)
+		if (!$field instanceof SeoField ||
+			(isset($context['fieldId']) && $field->id !== $context['fieldId']))
 			throw new BadRequestHttpException('Invalid SEO preview field.');
 
 		// Only copy editable values. Never mass-assign the serialized form.
@@ -101,7 +105,7 @@ class SeoController extends Controller
 
 		foreach (['postDate', 'expiryDate'] as $name) {
 			$value = $request->getBodyParam($name);
-			if ($value === null || !property_exists($element, $name))
+			if ((!is_string($value) && !is_array($value)) || !property_exists($element, $name))
 				continue;
 
 			$date = DateTimeHelper::toDateTime($value);

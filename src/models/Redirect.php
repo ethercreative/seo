@@ -25,40 +25,16 @@ class Redirect extends Model
 	/** @var string */
 	public $type;
 
-	// Public Methods
-	// =========================================================================
+	public $siteId;
 
-	// Public Methods: Instance
-	// -------------------------------------------------------------------------
-
-	/**
-	 * @inheritdoc
-	 *
-	 * @return array
-	 */
 	public function rules (): array
 	{
-		$rules = parent::rules();
-
-		$rules[] = [
-			['order'],
-			'integer',
-			'required',
+		return [
+			[['order', 'uri', 'to', 'type'], 'required'],
+			['order', 'integer', 'min' => 0, 'max' => 2147483647],
+			[['uri', 'to'], 'string', 'max' => 255],
+			['type', 'in', 'range' => ['301', '302'], 'strict' => true],
+			['siteId', 'integer', 'min' => 1],
 		];
-
-		$rules[] = [
-			['url', 'to', 'type'],
-			'string',
-			'required',
-		];
-
-		$rules[] = [
-			['type'],
-			'in',
-			'range' => ['301','302'],
-		];
-
-		return $rules;
 	}
-
 }

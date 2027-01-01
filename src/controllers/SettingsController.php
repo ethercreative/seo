@@ -16,9 +16,8 @@ class SettingsController extends Controller
 	 */
 	public function actionIndex ()
 	{
-		$currentUser = \Craft::$app->user;
-		if (!$currentUser->getIsAdmin())
-			throw new HttpException(403);
+		$this->requireCpRequest();
+		$this->requireAdmin();
 
 		$settings = Seo::$i->getSettings();
 		$settings->validate();
@@ -59,7 +58,7 @@ class SettingsController extends Controller
 			],
 		];
 
-		$this->renderTemplate('seo/settings', array_merge(
+		return $this->renderTemplate('seo/settings', array_merge(
 			compact(
 				'settings',
 				'namespace',

@@ -65,15 +65,13 @@ export default class FocusKeywords {
 	 */
 	initKeywords () {
 		try {
-			// Set initial keywords, adding the index variable
-			this.keywords = JSON.parse(this.keywordsField.value).map((k, i) => {
-				this.createKeyword(k.keyword, k.rating, i);
-				
-				return {
-					...k,
-					index: i,
-				};
-			});
+			const keywords = JSON.parse(this.keywordsField.value);
+			this.keywords = keywords.filter(k => k && typeof k.keyword === "string" && k.keyword.trim())
+				.map(({keyword, rating}, index) => ({
+					keyword, index,
+					rating: Object.hasOwnProperty.call(SEO_RATING_LABEL, rating) ? rating : "neutral",
+				}));
+			this.keywords.forEach(k => this.createKeyword(k.keyword, k.rating, k.index));
 		} catch (_) {
 			this.keywords = [];
 		}
@@ -90,7 +88,13 @@ export default class FocusKeywords {
 	 * an update when a change occurs
 	 */
 	initWatcher () {
-		this.mo = new MutationObserver(debounce(this.recalculateKeyword, 500));
+		const refresh = debounce(this.recalculateKeyword, 500);
+		this.mo = new MutationObserver(records => {
+			if (records.some(({target}) => {
+				const node = target.closest ? target : target.parentElement;
+				return node && (!node.closest(".seo--wrap") || node.closest(".seo--snippet"));
+			})) refresh(records);
+		});
 		
 		this.startObserving();
 	}
@@ -102,7 +106,7 @@ export default class FocusKeywords {
 	 * Start watching the form
 	 */
 	startObserving () {
-		if (!this.mo)
+		if (!this.mo || this.SEO.disposed)
 			return;
 		
 		let target = this.keywordsField.form;
@@ -140,7 +144,12 @@ export default class FocusKeywords {
 	 */
 	setActiveKeyword (index) {
 		// If the index is out of bounds, nullify
-		if (!this.keywords.length > index) this.activeKeywordIndex = null;
+		index = Number(index);
+		if (!this.keywords[index]) {
+			this.activeKeywordIndex = null;
+			this.keywordsChecklist.clear(this.onEmptyRating);
+			return;
+		}
 		
 		// If the index is current, ignore
 		if (this.activeKeywordIndex === index) return;
@@ -172,6 +181,7 @@ export default class FocusKeywords {
 	 * Re-calculate the checklist & rating
 	 */
 	recalculateKeyword = () => {
+		if (this.SEO.disposed) return;
 		// Stop watching the form to prevent an update loop
 		this.stopObserving();
 		
@@ -293,7 +303,7 @@ export default class FocusKeywords {
 	 */
 	onKeywordClick = e => {
 		e.preventDefault();
-		this.setActiveKeyword(e.target.dataset.index);
+		this.setActiveKeyword(e.currentTarget.dataset.index);
 	};
 	
 	/**
@@ -306,7 +316,9 @@ export default class FocusKeywords {
 		e.preventDefault();
 		e.stopPropagation();
 		
-		const i = e.target.parentNode.parentNode.dataset.index|0;
+		const i = e.currentTarget.parentNode.parentNode.dataset.index|0;
+		const active = this.keywords[this.activeKeywordIndex];
+		this.keywordsChecklist.version++;
 		
 		// Remove keyword
 		const elem = this.getKeywordElementAtIndex(i);
@@ -314,22 +326,12 @@ export default class FocusKeywords {
 		
 		this.keywords.splice(i, 1);
 		
-		// Re-map indexes
-		this.keywords = this.keywords.map((k, i) => {
-			if (this.activeKeywordIndex === k.index)
-				this.activeKeywordIndex = i;
-			
-			this.getKeywordElementAtIndex(i)
-			    .setAttribute('data-index', i);
-			
-			return {
-				...k,
-				index: i,
-			};
+		this.keywords.forEach((k, index) => {
+			k.index = index;
+			this.getKeywordElementAtIndex(index).dataset.index = index;
 		});
-		
-		// If we're deleting the active keyword, reset to the first one
-		this.activeKeywordIndex === i && this.setActiveKeyword(0);
+		this.activeKeywordIndex = null;
+		this.setActiveKeyword(Math.max(0, this.keywords.indexOf(active)));
 		
 		this.onKeywordsChange();
 	};
@@ -375,7 +377,7 @@ export default class FocusKeywords {
 	 * @param {Event} e
 	 */
 	onInputKeyDown = e => {
-		if (e.keyCode !== 13 || e.key !== 'Enter') return;
+		if (e.keyCode !== 13 && e.key !== 'Enter') return;
 		e.preventDefault();
 		
 		const nextKeyword = e.target.value.trim();

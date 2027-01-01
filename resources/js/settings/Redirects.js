@@ -61,6 +61,8 @@ export default class Redirects {
 			});
 
 			[].slice.call(this.tables[key].getElementsByTagName("tr")).forEach(row => {
+				if (row.dataset.bound || !row.dataset.id) return;
+				row.dataset.bound = "1";
 				const links = row.getElementsByTagName("a");
 
 				links[0].addEventListener("click", e => {
@@ -87,7 +89,8 @@ export default class Redirects {
 			, type   = form.elements[this.namespaceField("type")]
 			, siteId = form.elements[this.namespaceField("siteId")];
 
-		const order = this.tables[siteId.value].children.length;
+		const order = Array.from(this.tables[siteId.value].querySelectorAll("tr[data-id]"))
+			.reduce((next, row) => Math.max(next, Number(row.dataset.order) + 1), 0);
 
 		// Validate
 		if (!Redirects._validate(uri, to, spinner))
@@ -100,9 +103,9 @@ export default class Redirects {
 			to: to.value,
 			type: type.value,
 			siteId: siteId.value,
-		}, ({ id }) => {
-			this.tables[siteId.value].appendChild(this.rowStatic(
-				id, order, uri.value, to.value, type.value, siteId.value
+		}, ({redirect: saved}) => {
+			this.tables[saved.siteId ?? 'null'].appendChild(this.rowStatic(
+				saved.id, saved.order, saved.uri, saved.to, saved.type, saved.siteId
 			));
 			
 			Craft.cp.displayNotice(
@@ -147,6 +150,8 @@ export default class Redirects {
 		// Submit
 		spinner.classList.remove("hidden");
 		
+		const feedback = form.querySelector("[data-import-error]");
+		feedback.textContent = "";
 		this.post("PUT", {
 			redirects: redirects.value,
 			separator: separator.value,
@@ -165,7 +170,7 @@ export default class Redirects {
 			redirects.value = '';
 			this.initTables();
 		}, error => {
-			Craft.cp.displayError('SEO: ' + error);
+			feedback.textContent = error;
 			spinner.classList.add("hidden");
 		});
 	};
@@ -194,20 +199,22 @@ export default class Redirects {
 			uri: uri.value,
 			to: to.value,
 			type: type.value,
-		}, () => {
+		}, ({redirect: saved}) => {
 			const row = this.editRow;
+			if (!row || row.dataset.id !== String(saved.id)) return;
 
 			this.cancelCurrentEdit();
 			
 			this.tables[siteId].insertBefore(
 				this.rowStatic(
-					id.value, order.value, uri.value, to.value, type.value, siteId.value,
+					saved.id, saved.order, saved.uri, saved.to, saved.type, siteId,
 					row.dataset.added
 				),
 				row
 			);
 			
 			this.tables[siteId].removeChild(row);
+			this.initTables();
 		}, error => {
 			Craft.cp.displayError('SEO: ' + error);
 			spinner.classList.add("hidden");
@@ -260,31 +267,28 @@ export default class Redirects {
 			Craft.cp.displayNotice('SEO: Redirect deleted');
 			this.tables[siteId].removeChild(row);
 		}, error => {
-			Craft.cp.displayNotice('SEO: ' + error);
+			Craft.cp.displayError('SEO: ' + error);
 		});
 	};
 
 	onSort = table => {
-		const rows = table.querySelectorAll('tr');
-		const post = [];
-
-		for (let i = 0, l = rows.length; i < l; i++) {
-			const row = rows[i];
-			row.dataset.order = i;
-			row.querySelector('a').dataset.order = i;
-			post.push({ id: row.dataset.id, order: row.dataset.order });
-		}
-
+		const rows = Array.from(table.querySelectorAll('tr[data-id]'));
+		const original = [...rows].sort((a, b) => Number(a.dataset.order) - Number(b.dataset.order));
 		this.post('POST', {
 			action: 'seo/redirects/sort',
-			order: post,
+			order: rows.map((row, order) => ({id: row.dataset.id, order})),
 		}, () => {
+			rows.forEach((row, index) => {
+				row.dataset.order = index;
+				row.querySelector('a').dataset.order = index;
+			});
 			Craft.cp.displayNotice('SEO: Redirect order saved');
 		}, error => {
-			Craft.cp.displayNotice('SEO: ' + error);
+			for (const row of original) table.appendChild(row);
+			Craft.cp.displayError('SEO: ' + error);
 		});
 	};
-	
+
 	// Helpers
 	// =========================================================================
 	
@@ -312,20 +316,9 @@ export default class Redirects {
 			url: window.location.href,
 			dataType: 'json',
 			data: jsonData,
-		}).done((data, status) => {
-			if (status === "success") {
-				if (data.hasOwnProperty("success")) {
-					onSuccess(data);
-				} else if (data.hasOwnProperty("error")) {
-					if (typeof data.error === typeof "") {
-						onError(data.error);
-					} else {
-						onError(data.error[Object.keys(data.error)[0]][0]);
-					}
-				}
-			} else {
-				onError(data);
-			}
+		}).done(data => {
+			if (data?.success === true) onSuccess(data);
+			else onError(typeof data?.error === "string" ? data.error : "Could not save redirects.");
 		}).fail(() => {
 			onError("An unknown error has occurred");
 		});
@@ -334,7 +327,7 @@ export default class Redirects {
 	rowStatic (id = -1, order = -1, uri = "", to = "", type = 301, siteId = null, dateCreated = null) {
 		const added = dateCreated || 'Now';
 
-		const row = c("tr", { "tabindex": 0, "data-id": id }, [
+		const row = c("tr", { "tabindex": 0, "data-id": id, "data-order": String(order) }, [
 			// URI
 			c("td", { "class": "redirects--title-col" }, [
 				c("div", { "class": "element small" }, [
@@ -344,12 +337,11 @@ export default class Redirects {
 								"href": "#",
 								"title": "Edit Redirect",
 								"data-id": id,
-								"data-order": order,
+								"data-order": String(order),
 								"data-uri": uri,
 								"data-to": to,
 								"data-type": type,
-								"data-added": dateCreated,
-								"click": e => this.onEditClick(siteId, e, row),
+								"data-added": added,
 							}, uri)
 						])
 					])
@@ -378,7 +370,6 @@ export default class Redirects {
 				c("a", {
 					"class": "delete icon",
 					"title": "Delete",
-					"click": e => this.onDeleteClick(siteId, e, row),
 				}),
 			]),
 		]);
@@ -397,13 +388,14 @@ export default class Redirects {
 						"name": this.namespaceField("id")
 					}),
 					c("input", {
-						"value": order,
+						"value": String(order),
 						"type": "hidden",
 						"name": this.namespaceField("order")
 					}),
 					c("input", {
 						"value": uri,
 						"type": "text",
+						"maxlength": 255,
 						"class": "text fullwidth",
 						"name": this.namespaceField("uri")
 					}),
@@ -414,6 +406,7 @@ export default class Redirects {
 					c("input", {
 						"value": to,
 						"type": "text",
+						"maxlength": 255,
 						"class": "text fullwidth",
 						"name": this.namespaceField("to")
 					}),

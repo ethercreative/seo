@@ -1,6 +1,15 @@
 {
+  "private": true,
+  "packageManager": "pnpm@10.12.4",
+  "scripts": {
+    "build:js": "esbuild js/SeoField.js js/SeoSettings.js --bundle --minify --target=es2020 --outdir=../src/web/assets/js --entry-names=[name].min --legal-comments=inline --supported:template-literal=false --sourcemap=linked",
+    "test": "node --test ../tests/*.test.cjs"
+  },
   "dependencies": {
-    "babel-polyfill": "^6.26.0",
-    "codemirror": "^5.58.2"
+    "codemirror": "5.65.16",
+    "parse5": "8.0.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
   }
 }

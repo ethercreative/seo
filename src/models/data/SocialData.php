@@ -59,6 +59,10 @@ class SocialData extends BaseObject
 
 	public function __construct (string $network, array $fallback = null, array $config = [])
 	{
+		foreach (['title', 'description'] as $field) {
+			if (isset($config[$field]) && !is_scalar($config[$field]) && !$config[$field] instanceof \Stringable)
+				unset($config[$field]);
+		}
 		$this->_network = $network;
 		$this->_fallback = $fallback;
 
@@ -106,14 +110,21 @@ class SocialData extends BaseObject
 	{
 		$image = $this->imageId;
 
-		if (is_array($image) && isset($image[0]))
-			$image = $image[0]['id'];
+		if (is_array($image))
+			$image = $image['id'] ?? $image[0] ?? null;
+		if (is_array($image))
+			$image = $image['id'] ?? null;
 
 		if (empty($image))
-			$image = @$this->_fallback['image'];
+			$image = $this->_fallback['image'] ?? null;
+		if (!$image)
+			return null;
 
-		if (!($image instanceof Asset))
-			$image = Craft::$app->getAssets()->getAssetById((int) $image);
+		if (!($image instanceof Asset)) {
+			if (!is_int($image) && !(is_string($image) && ctype_digit($image)))
+				return null;
+			$image = Craft::$app->getAssets()->getAssetById((int)$image);
+		}
 
 		return $image;
 	}

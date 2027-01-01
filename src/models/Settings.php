@@ -107,9 +107,11 @@ xyzzy;
 				['sitemapName', 'titleSuffix', 'metaTemplate'],
 				'string'
 			],
+			['sitemapName', 'string', 'max' => 255],
+			['sitemapName', 'match', 'pattern' => '~^[\pL\pN_-][\pL\pN_.-]*(?:/[\pL\pN_-][\pL\pN_.-]*)*$~uD'],
 			[
 				['sitemapLimit'],
-				'number'
+				'integer', 'min' => 1, 'max' => 50000
 			],
 			[
 				['socialImage'],

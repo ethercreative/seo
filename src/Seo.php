@@ -59,11 +59,11 @@ class Seo extends Plugin
 	public bool $hasCpSettings       = true;
 
 	public ?string $changelogUrl =
-		'https://raw.githubusercontent.com/ethercreative/seo/v3/CHANGELOG.md';
+		'https://raw.githubusercontent.com/ethercreative/seo/v5/CHANGELOG.md';
 	public ?string $downloadUrl  =
-		'https://github.com/ethercreative/seo/archive/v3.zip';
+		'https://github.com/ethercreative/seo/archive/v5.zip';
 	public ?string $documentationUrl =
-		'https://github.com/ethercreative/seo/blob/v3/README.md';
+		'https://github.com/ethercreative/seo/blob/v5/README.md';
 
 	public string $schemaVersion = '3.2.0';
 
@@ -265,7 +265,6 @@ class Seo extends Plugin
 
 		// Settings
 		// -------------------------------------------------------------------------
-		$event->rules['POST seo/settings'] = 'seo/settings/save';
 		$event->rules['seo/settings'] = 'seo/settings/index';
 	}
 
@@ -274,7 +273,7 @@ class Seo extends Plugin
 		$sitemapName = $this->getSettings()->sitemapName;
 
 		$event->rules[$sitemapName . '.xml'] = 'seo/sitemap/xml/index';
-		$event->rules[$sitemapName . '_<section:\w*>_<id:\d*>_<page:\d*>.xml'] = 'seo/sitemap/xml/core';
+		$event->rules[$sitemapName . '_<section:\w+>_<id:\d+>_<page:\d+>.xml'] = 'seo/sitemap/xml/core';
 		$event->rules[$sitemapName . '_custom.xml'] = 'seo/sitemap/xml/custom';
 
 		$event->rules['robots.txt'] = 'seo/seo/robots';
@@ -314,8 +313,18 @@ class Seo extends Plugin
 	 */
 	public function onAfterRequest (): void
 	{
-		$this->seo->injectRobots();
-		$this->seo->injectCanonical();
+		$response = Craft::$app->getResponse();
+
+		// Keep every response out of search indexes away from production,
+		// including files, feeds, JSON and error pages.
+		if (Craft::$app->env !== 'production')
+			$response->getHeaders()->set('x-robots-tag', 'none, noimageindex');
+
+		if (!in_array($response->format, [\yii\web\Response::FORMAT_HTML, \craft\web\TemplateResponseFormatter::FORMAT], true) ||
+			!$response->isSuccessful)
+			return;
+
+		$this->seo->injectHeaders();
 	}
 
 	/**
@@ -337,13 +346,12 @@ class Seo extends Plugin
 			);
 
 		$oldTemplateMode = $craft->view->getTemplateMode();
-		$craft->view->setTemplateMode(View::TEMPLATE_MODE_CP);
-		$rendered = $craft->view->renderTemplate(
-			'seo/_seo/meta',
-			$context
-		);
-		$craft->view->setTemplateMode($oldTemplateMode);
-		return $rendered;
+		try {
+			$craft->view->setTemplateMode(View::TEMPLATE_MODE_CP);
+			return $craft->view->renderTemplate('seo/_seo/meta', $context);
+		} finally {
+			$craft->view->setTemplateMode($oldTemplateMode);
+		}
 	}
 
 	// Misc

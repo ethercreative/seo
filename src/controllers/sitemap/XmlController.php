@@ -9,7 +9,16 @@ use yii\web\Response;
 class XmlController extends Controller
 {
 
-	protected array|int|bool $allowAnonymous = true;
+	protected array|int|bool $allowAnonymous = ['index', 'core', 'custom'];
+
+	public function beforeAction ($action): bool
+	{
+		if (!parent::beforeAction($action))
+			return false;
+		if (!in_array($this->request->getMethod(), ['GET', 'HEAD'], true))
+			throw new \yii\web\MethodNotAllowedHttpException();
+		return true;
+	}
 
 	/**
 	 * @throws \yii\base\Exception

@@ -28,7 +28,7 @@ export default class Social {
 		this.namespace = namespace;
 		this.SEO = SEO;
 
-		this.socialPreviews = document.querySelectorAll('.seo--social-preview-content');
+		this.socialPreviews = document.getElementById(namespace + 'Field').querySelectorAll('.seo--social-preview-content');
 
 		this.initObservers();
 		this.initImages();
@@ -125,7 +125,9 @@ export default class Social {
 				onSelect: elements => {
 					const image = elements[0];
 					self.classList.add("has-image");
-					self.style.backgroundImage = `url(${image.url})`;
+					const preview = self.querySelector("img");
+					preview.src = image.url;
+					preview.hidden = false;
 					self.firstElementChild.value = image.id;
 				},
 			}
@@ -136,7 +138,9 @@ export default class Social {
 		if (!self.classList.contains("has-image")) return;
 		
 		self.classList.remove("has-image");
-		self.style.backgroundImage = "";
+		const preview = self.querySelector("img");
+		preview.hidden = true;
+		preview.removeAttribute("src");
 		self.firstElementChild.value = "";
 	};
 

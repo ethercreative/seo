@@ -6,20 +6,29 @@ use Craft;
 use craft\base\Component;
 use craft\base\Element;
 use craft\base\Field;
-use craft\helpers\App;
 use ether\seo\fields\SeoField;
 use ether\seo\models\data\SeoData;
 
 class SeoService extends Component
 {
 
-	// Actions
-	// =========================================================================
+	// Resolve metadata only once, without sharing it between requests or sites.
+	public function injectHeaders (): void
+	{
+		[$field, $element] = $this->_getElementAndSeoFields();
+		$this->writeRobots($field, $element);
+		$this->writeCanonical($field);
+	}
 
 	/**
 	 * Adds the `X-Robots-Tag` header to the request if needed.
 	 */
 	public function injectRobots ()
+	{
+		$this->writeRobots(...$this->_getElementAndSeoFields());
+	}
+
+	private function writeRobots (SeoData $field, ?Element $element): void
 	{
 		$headers = Craft::$app->getResponse()->getHeaders();
 
@@ -29,8 +38,6 @@ class SeoService extends Component
 			$headers->set('x-robots-tag', 'none, noimageindex');
 			return;
 		}
-
-		list($field, $element) = $this->_getElementAndSeoFields();
 
 		// Robots
 		$robots = $field->robots;
@@ -52,12 +59,20 @@ class SeoService extends Component
 
 	public function injectCanonical ()
 	{
-		list($field) = $this->_getElementAndSeoFields();
+		$this->writeCanonical($this->_getElementAndSeoFields()[0]);
+	}
 
-		Craft::$app->getResponse()->getHeaders()->add(
-			'Link',
-			'<' . $field->canonical . '>; rel="canonical"'
-		);
+	private function writeCanonical (SeoData $field): void
+	{
+		$headers = Craft::$app->getResponse()->getHeaders();
+		$url = $field->canonical;
+		if (!$url)
+			return;
+		foreach ($headers->get('Link', [], false) as $link) {
+			if (preg_match('/;\s*rel\s*=\s*"?canonical\b/i', $link))
+				return;
+		}
+		$headers->add('Link', '<' . $url . '>; rel="canonical"');
 	}
 
 	// Helpers
@@ -65,11 +80,7 @@ class SeoService extends Component
 
 	private function _getElementAndSeoFields ()
 	{
-		static $element = null;
-		static $field = null;
-
-		if ($element !== null)
-			return [$field, $element];
+		$element = null;
 
 		try {
 			$resolve = Craft::$app->request->resolve();
@@ -86,14 +97,14 @@ class SeoService extends Component
 		// Get all available "top-level" SEO fields
 		foreach ($variables as $variable)
 		{
-			if (!is_subclass_of($variable, Element::class))
+			if (!$variable instanceof Element)
 				continue;
 
 			/** @var Element $variable */
 			$element = $variable;
 
 			/** @var Field $field */
-			foreach ($variable->fieldLayout->getCustomFields() as $field)
+			foreach ($variable->getFieldLayout()?->getCustomFields() ?? [] as $field)
 			{
 				if (get_class($field) !== SeoField::class)
 					continue;
@@ -105,9 +116,8 @@ class SeoService extends Component
 			break;
 		}
 
-		if ($handle)
-			$field = $element->{$handle};
-		else
+		$field = $handle ? $element->{$handle} : null;
+		if (!$field instanceof SeoData)
 			$field = new SeoData();
 
 		return [$field, $element];
