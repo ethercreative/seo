@@ -1,3 +1,33 @@
+## 5.0.3 - 2027-01-01
+### Added
+- Added the `productionEnvironments` config setting, for live environments that aren’t named `production` (`'*'` never blocks indexing by environment) ([#383](https://github.com/ethercreative/seo/issues/383), [#244](https://github.com/ethercreative/seo/issues/244))
+- Added the `canonicalHeader` config setting, to stop sending the canonical URL as a `Link` header ([#423](https://github.com/ethercreative/seo/issues/423), [#282](https://github.com/ethercreative/seo/issues/282))
+- Added the `ogType` template variable, to change `og:type` from `website` for a template, e.g. `{% set ogType = 'article' %}` ([#517](https://github.com/ethercreative/seo/issues/517))
+- Added `craft.seo.indexingBlocked`, now used by the default robots.txt template
+- The SEO field’s Advanced tab says when the whole site is being kept out of search engines ([#287](https://github.com/ethercreative/seo/issues/287))
+- The focus keywords panel shows a placeholder until the first keyword is added
+
+### Changed
+- The robots meta tag and the `X-Robots-Tag` header now follow one rule: both block indexing outside the production environments, and whenever dev mode is on ([#498](https://github.com/ethercreative/seo/issues/498), [#494](https://github.com/ethercreative/seo/issues/494))
+- SEO title text left at its default is no longer stored, so it keeps following the element’s title. The same goes for social titles and descriptions that match the SEO ones. Existing elements pick this up when they are next saved ([#357](https://github.com/ethercreative/seo/issues/357), [#320](https://github.com/ethercreative/seo/issues/320))
+- Reworked the SEO field’s Social tab. The Facebook / Open Graph card now comes first, says which other networks use it, and can be previewed as Facebook or LinkedIn. Twitter is now labelled X, and both previews match how the networks show links today. Stored values and meta tags are unchanged
+- The focus keyword checklist now explains what to check when the page preview comes back without any text ([#510](https://github.com/ethercreative/seo/issues/510))
+- The custom URL boxes on the Sitemap page use Craft’s standard text input, and their help text now says full URLs on the site are accepted
+- A redirect URI written as a delimited pattern (`/…/i`) is only treated as one when it uses pattern syntax, so paths such as `/contact/us` are matched as paths ([#521](https://github.com/ethercreative/seo/issues/521))
+
+### Fixed
+- Fixed focus keywords being unavailable on categories, Commerce products and other elements Craft can preview ([#59](https://github.com/ethercreative/seo/issues/59), [#424](https://github.com/ethercreative/seo/issues/424), [#252](https://github.com/ethercreative/seo/issues/252))
+- Fixed “Failed to retrieve entry preview” when the control panel and the site are on different domains ([#288](https://github.com/ethercreative/seo/issues/288), [#326](https://github.com/ethercreative/seo/issues/326), [#278](https://github.com/ethercreative/seo/issues/278), [#395](https://github.com/ethercreative/seo/issues/395))
+- Fixed the snippet and social preview URLs on multi-site installs, singles and custom URI formats ([#464](https://github.com/ethercreative/seo/issues/464), [#318](https://github.com/ethercreative/seo/issues/318), [#460](https://github.com/ethercreative/seo/issues/460))
+- Fixed redirects not matching when the visitor’s URL has a query string, or when a pattern is written with a leading slash. The query string is passed on to the destination ([#485](https://github.com/ethercreative/seo/issues/485), [#388](https://github.com/ethercreative/seo/issues/388))
+- Fixed a field’s default robots directives only applying to new elements ([#506](https://github.com/ethercreative/seo/issues/506))
+- Fixed the canonical `Link` header for URLs with non-ASCII characters ([#508](https://github.com/ethercreative/seo/issues/508))
+- Fixed the current locale being repeated as an `og:locale:alternate` ([#412](https://github.com/ethercreative/seo/issues/412))
+- Fixed sitemaps breaking when something had already been output before the XML declaration ([#466](https://github.com/ethercreative/seo/issues/466))
+- Fixed a PHP error in the `add_product_types_to_sitemap` migration when upgrading from SEO 3.6 or earlier ([#486](https://github.com/ethercreative/seo/issues/486))
+- Fixed social images without a public URL showing as blank in the field. They now show a thumbnail, with a warning that networks won’t be able to load them
+- The fallback social image is looked up once per request rather than once per element ([#295](https://github.com/ethercreative/seo/issues/295))
+
 ## 5.0.2 - 2027-01-01
 ### Security
 - Analyse keyword previews with a bundled HTML parser and keep editor state separate for each field.
