@@ -28,11 +28,12 @@ export default class Social {
 		this.namespace = namespace;
 		this.SEO = SEO;
 
-		this.socialPreviews = document.getElementById(namespace + 'Field').querySelectorAll('.seo--social-preview-content');
+		this.socialPreviews = document.getElementById(namespace + 'Field').querySelectorAll('.seo--social');
 
 		this.initObservers();
 		this.initImages();
 		this.initDesc();
+		this.initModes();
 	}
 	
 	// Initializers
@@ -104,6 +105,30 @@ export default class Social {
 		}
 	}
 	
+	/**
+	 * The Open Graph preview can be shown as more than one network
+	 */
+	initModes () {
+		const field = document.getElementById(this.namespace + 'Field');
+
+		field.querySelectorAll('[data-seo-social-mode]').forEach(button => {
+			button.addEventListener('click', e => {
+				e.preventDefault();
+
+				const group = button.parentNode
+					, stage = group.closest('.seo--label').nextElementSibling;
+
+				group.querySelectorAll('[data-seo-social-mode]').forEach(b => {
+					const on = b === button;
+					b.classList.toggle('active', on);
+					b.setAttribute('aria-pressed', on ? 'true' : 'false');
+				});
+
+				stage.setAttribute('data-mode', button.getAttribute('data-seo-social-mode'));
+			});
+		});
+	}
+
 	// Events
 	// =========================================================================
 	
@@ -126,14 +151,33 @@ export default class Social {
 					const image = elements[0];
 					self.classList.add("has-image");
 					const preview = self.querySelector("img");
-					preview.src = image.url;
-					preview.hidden = false;
+					preview.src = image.url || this.thumbOf(image);
+					preview.hidden = !preview.getAttribute("src");
+					self.querySelector(".seo--social-warning").hidden = !!image.url;
 					self.firstElementChild.value = image.id;
 				},
 			}
 		);
 	};
 	
+	/**
+	 * The largest thumbnail the asset picker has for an image, for assets
+	 * that have no public URL of their own
+	 */
+	thumbOf (image) {
+		const el = image.$element && image.$element[0]
+			, img = el && el.querySelector("img");
+
+		if (!img) return "";
+
+		const sources = (img.getAttribute("srcset") || "")
+			.split(",")
+			.map(s => s.trim().split(/\s+/)[0])
+			.filter(Boolean);
+
+		return sources.pop() || img.getAttribute("src") || "";
+	}
+
 	onImageRemoveClick = self => {
 		if (!self.classList.contains("has-image")) return;
 		
@@ -141,6 +185,7 @@ export default class Social {
 		const preview = self.querySelector("img");
 		preview.hidden = true;
 		preview.removeAttribute("src");
+		self.querySelector(".seo--social-warning").hidden = true;
 		self.firstElementChild.value = "";
 	};
 
@@ -152,17 +197,14 @@ export default class Social {
 			, url   = hasSlug ? this.SEO.snippetFields.slug.getSafeValue() : '';
 
 		for (let i = 0, l = this.socialPreviews.length; i < l; ++i) {
-			const titleInput = this.socialPreviews[i].getElementsByTagName('input')[0]
-				, descInput = this.socialPreviews[i].getElementsByTagName('textarea')[0]
-				, urlInput = this.socialPreviews[i].getElementsByTagName('span')[0];
+			const titleInput = this.socialPreviews[i].querySelector('.seo--social-title')
+				, descInput = this.socialPreviews[i].querySelector('.seo--social-desc');
 
 			if (titleInput.value.trim() === '' || titleInput.value.trim() === this.previous.title.trim())
 				titleInput.value = title;
 
 			if (descInput.value.trim() === '' || descInput.value.trim() === this.previous.desc.trim())
 				descInput.value = desc;
-
-			urlInput.textContent = url;
 		}
 
 		this.previous.title = title.replace(/[\r\n]/g, '');

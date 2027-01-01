@@ -352,9 +352,9 @@
 		display: flex;
 		align-items: center;
 		// Forcing a height due to a weird re-layout height flash in chrome
-		height: 36px;
+		height: 40px;
 		margin: 0 0 15px;
-		padding: 5px 0;
+		padding: 0 6px 0 1px;
 
 		background-color: #F6F6F7;
 		border: 1px solid #E3E5E8;
@@ -396,17 +396,18 @@
 			display: inline-flex;
 			align-items: center;
 			margin: 0 0 0 5px;
-			padding: 8px 10px;
+			padding: 3px 8px;
 
 			color: #000;
-			font-size: 14px;
+			font-size: 13px;
+			line-height: 20px;
 			text-decoration: none;
 			letter-spacing: 0;
 			white-space: nowrap;
 
 			background: #fff;
 			border: 1px solid #E3E5E8;
-			border-radius: 2px;
+			border-radius: 6px;
 			box-shadow: 0 2px 6px 0 rgba(35,36,46,0.08);
 
 			transition:
@@ -433,7 +434,7 @@
 			}
 
 			.seo--light {
-				margin-right: 10px;
+				margin-right: 8px;
 			}
 
 			object a {
@@ -443,12 +444,12 @@
 				vertical-align: middle;
 				width: 16px;
 				height: 16px;
-				margin-left: 10px;
+				margin-left: 8px;
 
 				font-size: 0;
 
 				background: rgba(0,0,0,0.20);
-				border-radius: 2px;
+				border-radius: 4px;
 
 				transition: background-color 0.1s ease;
 
@@ -495,20 +496,20 @@
 			align-items: center;
 			justify-content: space-between;
 			flex-wrap: wrap;
-			margin: 0 0 20px;
+			margin: 0 0 14px;
 		}
 
 		&-keyword {
-			margin: 5px 10px 5px 0;
+			margin: 0 10px 0 0;
 
 			color: #000;
-			font-size: 22px;
+			font-size: 20px;
 			font-weight: normal;
 			letter-spacing: 0;
 		}
 
 		&-rating {
-			margin: 10px 0;
+			margin: 0;
 
 			font-size: 14px;
 			white-space: nowrap;
@@ -784,4 +785,423 @@
 		}
 	}
 
+}
+
+// Focus keywords: placeholder shown until the first keyword is added
+.seo--keywords-empty {
+	display: none;
+	padding: 14px 0;
+
+	color: #8f98a3;
+	text-align: center;
+
+	svg {
+		display: block;
+		width: 32px;
+		height: 32px;
+		margin: 0 auto 12px;
+
+		opacity: 0.55;
+	}
+
+	strong {
+		display: block;
+		margin-bottom: 4px;
+
+		color: #606d7b;
+		font-size: 15px;
+		font-weight: 500;
+	}
+}
+
+.seo--panel.seo--keywords-panel-empty {
+	background: transparent;
+	border: 1px dashed #cdd8e4;
+	box-shadow: none;
+
+	> * {
+		display: none;
+	}
+
+	> .seo--keywords-empty {
+		display: block;
+	}
+}
+
+// The keywords panel is denser than the snippet one
+.seo--panel.seo--keywords-panel {
+	padding: 20px 24px 24px;
+}
+
+// The wrapper's bottom rule separates the field from the next one. With
+// nothing after it, it is just a stray line.
+.field:last-child .seo--wrap {
+	border-bottom: none;
+}
+
+// The selected keyword uses the control panel's own blue
+.seo--keywords-input > a.active {
+	color: var(--blue-800, #1e40af);
+
+	background: var(--blue-050, #eff6ff);
+	border-color: var(--blue-600, #2563eb);
+	box-shadow: 0 0 0 1px var(--blue-600, #2563eb);
+}
+
+// The remove button is a flex item, so it centres on the token rather than
+// sitting on the text baseline.
+.seo--keywords-input > a object {
+	display: flex;
+	align-items: center;
+
+	a {
+		display: block;
+		flex-shrink: 0;
+	}
+}
+
+// Social previews
+// =============================================================================
+// Styled after how each network shows a shared link today. The Open Graph card
+// can be previewed as Facebook or LinkedIn (`data-mode`), X has its own.
+
+.seo--social-modes {
+	display: inline-flex;
+	flex-shrink: 0;
+	padding: 2px;
+
+	background: #e4e9ef;
+	border-radius: 6px;
+
+	button {
+		padding: 3px 12px;
+
+		color: #596673;
+		font-size: 12px;
+		line-height: 18px;
+
+		appearance: none;
+		background: none;
+		border: none;
+		border-radius: 4px;
+		cursor: pointer;
+
+		&.active {
+			color: #1f2933;
+
+			background: #fff;
+			box-shadow: 0 1px 2px rgba(31,41,51,0.2);
+		}
+	}
+}
+
+.seo--social {
+	flex-direction: column;
+	padding: 32px 24px;
+
+	border-color: #dfe3e8;
+	border-radius: 6px;
+	box-shadow: none;
+
+	&.facebook { background-color: #f0f2f5; }
+	&.facebook[data-mode="linkedin"] { background-color: #f4f2ee; }
+	&.twitter { background-color: #fff; }
+
+	.seo--social-preview {
+		overflow: hidden;
+
+		border: 1px solid #ced0d4;
+		border-radius: 0;
+		box-shadow: none;
+	}
+
+	.seo--social-preview-media {
+		position: relative;
+	}
+
+	.seo--social-preview-image {
+		height: auto;
+		min-height: 200px;
+		aspect-ratio: 1.91 / 1;
+
+		background-color: #fafbfc;
+		border-radius: 0;
+	}
+
+	.seo--social-preview-content {
+		display: flex;
+		flex-direction: column;
+		padding: 10px 12px;
+
+		border-top: none;
+
+		input,
+		textarea {
+			width: 100%;
+			margin: 0;
+			padding: 0;
+
+			font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+			letter-spacing: 0;
+
+			background: none;
+			box-shadow: none;
+			outline: none;
+			resize: none;
+		}
+	}
+
+	.seo--social-host {
+		display: block;
+
+		font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+		letter-spacing: 0;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+		overflow: hidden;
+	}
+
+	// Facebook
+	// -------------------------------------------------------------------------
+
+	&.facebook .seo--social-preview-content {
+		background: #f0f2f5;
+		border-top: 1px solid #ced0d4;
+
+		.seo--social-host {
+			color: #65676b;
+			font-size: 13px;
+			line-height: 16px;
+			text-transform: uppercase;
+		}
+
+		input {
+			margin: 3px 0 1px;
+
+			color: #050505;
+			font-size: 17px;
+			font-weight: 600;
+			line-height: 22px;
+		}
+
+		textarea {
+			color: #65676b;
+			font-size: 15px;
+			line-height: 20px;
+		}
+	}
+
+	&.facebook[data-mode="facebook"] .seo--social-preview {
+		background: #f0f2f5;
+	}
+
+	// LinkedIn
+	// -------------------------------------------------------------------------
+
+	&.facebook[data-mode="linkedin"] {
+		.seo--social-preview {
+			border-color: rgba(0,0,0,0.08);
+			border-radius: 8px;
+		}
+
+		.seo--social-preview-content {
+			padding: 8px 12px 10px;
+
+			background: #fff;
+			border-top: none;
+
+			.seo--social-host {
+				order: 2;
+
+				color: rgba(0,0,0,0.6);
+				font-size: 12px;
+				line-height: 16px;
+				text-transform: none;
+			}
+
+			input {
+				order: 1;
+				margin: 0 0 2px;
+
+				color: rgba(0,0,0,0.9);
+				font-size: 14px;
+				font-weight: 600;
+				line-height: 20px;
+			}
+
+			textarea {
+				display: none;
+			}
+		}
+	}
+
+	.seo--social-note {
+		display: none;
+		width: 100%;
+		max-width: 504px;
+		margin: 12px 0 0;
+
+		color: #596673;
+		font-size: 12px;
+	}
+
+	&.facebook[data-mode="linkedin"] .seo--social-note {
+		display: block;
+	}
+
+	// X
+	// -------------------------------------------------------------------------
+
+	&.twitter {
+		.seo--social-preview {
+			overflow: visible;
+
+			background: none;
+			border: none;
+		}
+
+		.seo--social-preview-image {
+			aspect-ratio: 2 / 1;
+
+			border: 1px solid #cfd9de;
+			border-radius: 16px;
+			overflow: hidden;
+		}
+
+		.seo--social-preview-media input {
+			position: absolute;
+			left: 12px;
+			bottom: 12px;
+
+			box-sizing: border-box;
+			width: ~"calc(100% - 24px)";
+			max-width: ~"calc(100% - 24px)";
+			height: 20px;
+			padding: 0 4px;
+
+			color: #fff;
+			font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+			font-size: 13px;
+			line-height: 20px;
+			text-overflow: ellipsis;
+
+			background: rgba(0,0,0,0.77);
+			border: none;
+			border-radius: 4px;
+			outline: none;
+
+			&::placeholder { color: rgba(255,255,255,0.6); }
+		}
+
+		.seo--social-preview-content {
+			padding: 4px 0 0;
+
+			background: none;
+
+			.seo--social-host {
+				color: #536471;
+				font-size: 13px;
+				line-height: 16px;
+			}
+		}
+	}
+}
+
+// Only as wide as the title itself, where the browser can do that
+@supports (field-sizing: content) {
+	.seo--social.twitter .seo--social-preview-media input {
+		width: auto;
+		field-sizing: content;
+	}
+
+	.seo--social .seo--social-preview-content textarea {
+		field-sizing: content;
+	}
+}
+
+.seo--social-extra {
+	display: block;
+	width: 100%;
+	max-width: 504px;
+	margin: 20px 0 0;
+
+	> span {
+		display: block;
+		margin: 0 0 4px;
+
+		color: #596673;
+		font-size: 12px;
+	}
+
+	textarea {
+		display: block;
+		box-sizing: border-box;
+		width: 100%;
+		padding: 6px 9px;
+
+		color: #1f2933;
+		font-size: 14px;
+		line-height: 20px;
+
+		border: 1px solid #cdd8e4;
+		border-radius: 4px;
+		resize: none;
+	}
+
+	small {
+		display: block;
+		margin: 6px 0 0;
+
+		color: #8f98a3;
+		font-size: 12px;
+		line-height: 16px;
+	}
+}
+
+.seo--social .seo--social-warning {
+	position: absolute;
+	left: 10px;
+	right: 10px;
+	top: 44px;
+
+	padding: 8px 10px;
+
+	color: #7a4b00;
+	font-size: 12px;
+	line-height: 16px;
+	text-align: left;
+
+	background: #fff4d6;
+	border: 1px solid #f1d08a;
+	border-radius: 4px;
+}
+.seo--social .seo--social-warning[hidden] { display: none; }
+
+// Editable text on the cards shows itself on hover and focus
+.seo--social .seo--social-preview-content {
+	input,
+	textarea {
+		border-radius: 2px;
+		transition: background-color 0.1s ease, box-shadow 0.1s ease;
+
+		&:hover,
+		&:focus {
+			background-color: rgba(0,0,0,0.06);
+			box-shadow: 0 0 0 4px rgba(0,0,0,0.06);
+		}
+
+		&:focus {
+			background-color: rgba(0,0,0,0.09);
+			box-shadow: 0 0 0 4px rgba(0,0,0,0.09);
+		}
+	}
+}
+
+.seo--social.twitter .seo--social-preview-media input {
+	transition: box-shadow 0.1s ease;
+
+	&:hover,
+	&:focus {
+		box-shadow: 0 0 0 2px rgba(255,255,255,0.7);
+	}
 }

@@ -99,6 +99,9 @@ class SeoData extends BaseObject
 	// Constructor
 	// =========================================================================
 
+	/** @var array Fallback social images already looked up in this request */
+	private static $_fallbackImages = [];
+
 	public function __construct (SeoField $seo = null, ElementInterface $element = null, array $config = [])
 	{
 		// Only the template helper supplies an override object. Stored field data
@@ -258,7 +261,10 @@ class SeoData extends BaseObject
 		// Robots
 		// ---------------------------------------------------------------------
 
-		// Fallback if robots empty
+		// Fallback if robots empty: the field's own defaults, then the global ones
+		if (empty($this->advanced['robots']))
+			$this->advanced['robots'] = self::directives($this->_fieldSettings['robots'] ?? []);
+
 		if (empty($this->advanced['robots']))
 			$this->advanced['robots'] = Seo::$i->getSettings()->robots ?? [];
 
@@ -322,6 +328,32 @@ class SeoData extends BaseObject
 	}
 
 	/**
+	 * What each editable title token renders to when the author hasn't
+	 * written their own text for it, keyed by token.
+	 *
+	 * @return string[]
+	 */
+	public function getDefaultTitleTokens (): array
+	{
+		if ($this->_element === null)
+			return [];
+
+		$variables = $this->_getVariables();
+		$tokens = [];
+
+		foreach ($this->_getSetting('title') as $token) {
+			if (!empty($token['locked']))
+				continue;
+
+			$tokens[$token['key']] = (string)self::plainText(self::_markup(
+				$this->_render($token['template'], $variables)
+			));
+		}
+
+		return $tokens;
+	}
+
+	/**
 	 * @return string
 	 * @throws \Throwable
 	 */
@@ -342,7 +374,7 @@ class SeoData extends BaseObject
 	 */
 	public function getRobots ()
 	{
-		if (Craft::$app->config->general->devMode)
+		if (Seo::$i->isIndexingBlocked())
 			return 'none, noimageindex';
 
 		if (!empty($this->advanced['robots']))
@@ -452,16 +484,16 @@ class SeoData extends BaseObject
 			$assets        = Craft::$app->assets;
 			$fieldFallback = $this->_fieldSettings['socialImage'];
 
-			if (!empty($fieldFallback))
-			{
-				$image = $assets->getAssetById((int) $fieldFallback[0]);
-			}
-			else
-			{
-				$seoFallback = $this->_seoSettings['socialImage'];
+			$id = !empty($fieldFallback)
+				? (int) $fieldFallback[0]
+				: (int) ($this->_seoSettings['socialImage'][0] ?? 0);
 
-				if (!empty($seoFallback))
-					$image = $assets->getAssetById((int) $seoFallback[0]);
+			if ($id) {
+				// Every element in a listing shares the same fallback image.
+				$key = $id . ':' . Craft::$app->getSites()->getCurrentSite()->id;
+				if (!array_key_exists($key, self::$_fallbackImages))
+					self::$_fallbackImages[$key] = $assets->getAssetById($id);
+				$image = self::$_fallbackImages[$key];
 			}
 		}
 

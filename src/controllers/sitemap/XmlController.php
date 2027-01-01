@@ -46,6 +46,11 @@ class XmlController extends Controller
 	private function _asXml ($data)
 	{
 		$response = \Craft::$app->getResponse();
+
+		// Anything already echoed (a stray blank line in a config file or
+		// module, say) would land before the XML declaration and break the file.
+		$response->clearOutputBuffers();
+
 		$response->content = $data;
 		$response->format = Response::FORMAT_XML;
 

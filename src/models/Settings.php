@@ -57,6 +57,19 @@ class Settings extends Model
 	/** @var array */
 	public $robots;
 
+	/**
+	 * @var string[]|string The environments search engines may index. Everywhere
+	 * else (and whenever dev mode is on) every page is marked noindex.
+	 * Use `'*'` to never block indexing by environment. Set in `config/seo.php`.
+	 */
+	public $productionEnvironments = ['production'];
+
+	/**
+	 * @var bool Whether the canonical URL is also sent as a `Link` response header.
+	 * The `<link rel="canonical">` tag is not affected. Set in `config/seo.php`.
+	 */
+	public $canonicalHeader = true;
+
 	// Variables: Robots
 	// -------------------------------------------------------------------------
 
@@ -66,7 +79,7 @@ class Settings extends Model
 Sitemap: {{ url(seo.sitemapName ~ '.xml') }}
 
 {# Disallows #}
-{% if craft.app.config.env != 'production' %}
+{% if craft.seo.indexingBlocked %}
 
 {# Disallow access to everything when NOT in production #}
 User-agent: *
@@ -118,7 +131,7 @@ xyzzy;
 				'each', 'rule' => ['integer']
 			],
             [
-                ['removeAlternateUrls'],
+                ['removeAlternateUrls', 'canonicalHeader'],
                 'boolean'
             ],
 		];

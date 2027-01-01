@@ -8,6 +8,7 @@ use craft\base\Element;
 use craft\base\Field;
 use ether\seo\fields\SeoField;
 use ether\seo\models\data\SeoData;
+use ether\seo\Seo;
 
 class SeoService extends Component
 {
@@ -33,7 +34,7 @@ class SeoService extends Component
 		$headers = Craft::$app->getResponse()->getHeaders();
 
 		// Always noindex except on production environment
-		if (Craft::$app->env !== 'production')
+		if (Seo::$i->isIndexingBlocked())
 		{
 			$headers->set('x-robots-tag', 'none, noimageindex');
 			return;
@@ -64,10 +65,21 @@ class SeoService extends Component
 
 	private function writeCanonical (SeoData $field): void
 	{
+		if (!(Seo::$i->getSettings()->canonicalHeader ?? true))
+			return;
+
 		$headers = Craft::$app->getResponse()->getHeaders();
 		$url = $field->canonical;
 		if (!$url)
 			return;
+
+		// Header values are ASCII. Percent-encode anything else (accented slugs,
+		// for example), leaving what is already encoded alone.
+		$url = preg_replace_callback(
+			'/[^\x21-\x7E]/',
+			static fn ($m) => rawurlencode($m[0]),
+			$url
+		);
 		foreach ($headers->get('Link', [], false) as $link) {
 			if (preg_match('/;\s*rel\s*=\s*"?canonical\b/i', $link))
 				return;

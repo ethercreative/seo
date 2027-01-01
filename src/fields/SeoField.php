@@ -14,6 +14,7 @@ use craft\helpers\Html;
 use craft\models\Section;
 use ether\seo\helpers\PreviewContext;
 use ether\seo\models\data\SeoData;
+use ether\seo\models\data\SocialData;
 use ether\seo\Seo;
 use ether\seo\web\assets\SeoFieldAsset;
 use ether\seo\web\assets\SeoFieldSettingsAsset;
@@ -146,53 +147,18 @@ class SeoField extends Field implements PreviewableFieldInterface
 		$settings = $this->getSettings();
 		$settingsGlobal = Seo::$i->getSettings();
 
-		$hasPreview = false;
-		$section = null;
-		$isEntry = false;
 		$isHome = $element->getIsHomepage();
 		$isNew = $element->getId() === null;
-		$isSingle = false;
-		$previewAction = null;
+		$isSingle = $element instanceof Entry
+			&& $element->sectionId
+			&& $element->getSection()?->type === Section::TYPE_SINGLE;
 
-		switch (get_class($element)) {
-			case 'craft\\elements\\Entry':
-				/** @var Entry $element */
-				try {
-					$isEntry = true;
-					$section = $element->getSection();
-				} catch (InvalidConfigException $e) {}
-				$previewAction = $craft->getSecurity()->hashData(
-					'entries/preview-entry'
-				);
-				break;
-			case 'craft\\elements\\Category':
-				$previewAction = $craft->getSecurity()->hashData(
-					'categories/preview-category'
-				);
-				break;
-			case 'craft\\commerce\\elements\\Product':
-				$previewAction = $craft->getSecurity()->hashData(
-					'commerce/products-preview/preview-product'
-				);
-				break;
-			case 'Solspace\\Calendar\\Elements\\Event':
-				/** @var $element \Solspace\Calendar\Elements\Event */
-				$previewAction = $craft->getSecurity()->hashData(
-					'calendar/events/preview'
-				);
-				$hasPreview = \Solspace\Calendar\Calendar::getInstance()->calendars->isEventTemplateValid(
-					$element->getCalendar(),
-					$element->siteId
-				);
-				break;
-			default:
-				/** @var ElementInterface $element */
-		}
-
-		if ($section) {
-            $hasPreview = !empty($section->previewTargets) && $previewAction !== null;
-
-			$isSingle = $section->type === Section::TYPE_SINGLE;
+		// The keyword checklist reads the element's first preview target, so it
+		// works for anything Craft can preview: entries, categories, products...
+		try {
+			$hasPreview = !empty($element->getPreviewTargets());
+		} catch (\Throwable $e) {
+			$hasPreview = false;
 		}
 
 		// URL & Title Suffix
@@ -200,27 +166,32 @@ class SeoField extends Field implements PreviewableFieldInterface
 
 		$titleTemplate = $settings['title'] ?? $settingsGlobal['title'];
 
-		$url = $element->getUrl();
-		$slug = $element->slug;
-
-		if ($hasPreview && $isEntry && ! $isHome && ! $isSingle && $element->slug) {
-			$url = substr($url, 0, strrpos($url, $element->slug));
+		// Always the element's own site, which is not necessarily the site the
+		// control panel is being browsed on.
+		try {
+			$siteUrl = $element->getSite()->getBaseUrl();
+		} catch (\Throwable $e) {
+			$siteUrl = null;
 		}
+		$siteUrl = $siteUrl ?: UrlHelper::siteUrl();
 
+		$url = (string)($element->getUrl() ?? $siteUrl);
+		$slug = (string)$element->slug;
+
+		// Only offer the slug as its own (live-updating) part of the snippet URL
+		// when the URL really ends with it. Singles and custom URI formats don't.
+		$urlPrefix = $url;
+		$trimmedUrl = rtrim($url, '/');
+		$slugInUrl = !$isHome && $slug !== '' && str_ends_with($trimmedUrl, '/' . $slug);
+		if ($slugInUrl)
+			$urlPrefix = substr($trimmedUrl, 0, -strlen($slug));
 
 		// Social URL
 		// ---------------------------------------------------------------------
 
-		$socialPreviewUrl = null;
-
-		if ($craft->sites->currentSite->baseUrl) {
-			preg_match(
-				"((http?s?:\/\/)?(www.)?(.*)\/)",
-				\Craft::parseEnv($craft->sites->currentSite->baseUrl),
-				$socialPreviewUrl
-			);
-			$socialPreviewUrl = $socialPreviewUrl[3] ?? '';
-		}
+		$socialPreviewUrl = parse_url($siteUrl, PHP_URL_HOST) ?: '';
+		if (str_starts_with($socialPreviewUrl, 'www.'))
+			$socialPreviewUrl = substr($socialPreviewUrl, 4);
 
 		// Advanced
 		// ---------------------------------------------------------------------
@@ -262,14 +233,17 @@ class SeoField extends Field implements PreviewableFieldInterface
 				'titleTemplate' => $titleTemplate,
 				'hasPreview' => $hasPreview,
 				'url' => $url,
+				'urlPrefix' => $urlPrefix,
+				'slugInUrl' => $slugInUrl,
 				'slug' => $slug,
+				'indexingBlocked' => Seo::$i->isIndexingBlocked(),
 				'isPro' => true,
 
 				'isNew' => $isNew,
 				'isHome' => $isHome,
 				'isSingle' => $isSingle,
 
-				'siteUrl' => UrlHelper::siteUrl(),
+				'siteUrl' => $siteUrl,
 				'socialPreviewUrl' => $socialPreviewUrl,
 				'hideSocial' => $hideSocial,
 
@@ -302,6 +276,51 @@ class SeoField extends Field implements PreviewableFieldInterface
 				Seo::getFieldTypeSettingsVariables()
 			)
 		);
+	}
+
+	/**
+	 * Text the author left at its default is not stored, so it keeps following
+	 * the element from then on: title tokens follow the element's title, and
+	 * social titles and descriptions follow the SEO title and description.
+	 */
+	public function serializeValue (mixed $value, ?ElementInterface $element = null): mixed
+	{
+		if (!$value instanceof SeoData)
+			return parent::serializeValue($value, $element);
+
+		$titleRaw = is_array($value->titleRaw) ? $value->titleRaw : [];
+		if ($titleRaw) {
+			$defaults = $value->getDefaultTitleTokens();
+			foreach ($titleRaw as $key => $text) {
+				if (isset($defaults[$key]) && is_scalar($text) && trim((string)$text) === trim($defaults[$key]))
+					unset($titleRaw[$key]);
+			}
+		}
+
+		$social = is_array($value->social) ? $value->social : [];
+		$inherited = [
+			'title' => trim((string)SeoData::plainText($value->title)),
+			'description' => trim((string)SeoData::plainText($value->description)),
+		];
+		foreach ($social as $network => $data) {
+			if (!$data instanceof SocialData)
+				continue;
+			foreach ($inherited as $name => $text) {
+				if ($text === '' || !is_scalar($data->$name) || trim((string)$data->$name) !== $text)
+					continue;
+				if ($data === $value->social[$network])
+					$social[$network] = $data = clone $data;
+				$data->$name = '';
+			}
+		}
+
+		if ($titleRaw !== $value->titleRaw || $social !== $value->social) {
+			$value = clone $value;
+			$value->titleRaw = $titleRaw;
+			$value->social = $social;
+		}
+
+		return parent::serializeValue($value, $element);
 	}
 
 	public function getSearchKeywords (mixed $value, ElementInterface $element): string {

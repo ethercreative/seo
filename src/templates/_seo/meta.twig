@@ -5,7 +5,7 @@
 		{% set seo = craft.seo.custom(siteName, '', false) %}
 	{% endif -%}
 
-	{% set locale = craft.app.locale %}
+	{% set locale = craft.app.language %}
 	{% set locales = craft.app.i18n.siteLocaleIds|without(locale) %}
 
 	<title>{{ seo.title }}</title>
@@ -14,7 +14,9 @@
 	{% set fb = seo.social.facebook -%}
 	<meta property="fb:app_id" content="{{ fb.handle }}">
 	<meta property="og:url" content="{{ seo.absolute }}" />
-	<meta property="og:type" content="website" />
+	{# Set `ogType` in your template (e.g. `{% set ogType = 'article' %}`) to change this #}
+	{% set type = ogType is defined and ogType is not iterable and ogType matches '/^[a-z][a-z0-9_.:]*$/i' ? ogType : 'website' %}
+	<meta property="og:type" content="{{ type }}" />
 	<meta property="og:title" content="{{ fb.title }}" />
 	{% set fbImage = craft.seo.facebookImage(fb.image) %}
 	{% if fbImage %}

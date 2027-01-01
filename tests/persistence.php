@@ -99,6 +99,20 @@ check(is_numeric($rules->save(4, 'from/(.*)', '$1', '301')), 'Local capture');
 check(!$rules->findRedirectByPath('from/https://example.org/'), 'Local capture stays local');
 check(!is_numeric($rules->save(4, 'host/(.*)', 'https://$1/path', '301')), 'Fixed external host');
 check(is_numeric($rules->save(5, str_repeat('a', 255), 'home', 301)), 'Exact column limit');
+
+// Visitors arrive with campaign tags, and rules are often written with a leading slash.
+check($rules->findRedirectByPath('docs/index?utm_source=mail')['to'] === 'https://example.org/new/docs?utm_source=mail',
+	'Query string carried to the destination');
+check($rules->findRedirectByPath('docs/regions/us')['to'] === 'https://example.org/usa', 'Modifier letters are a path');
+check(is_numeric($rules->save(6, '/contact/us', 'contact', '301')), 'Short path ending with modifier letters');
+check($rules->findRedirectByPath('contact/us')['to'] === 'https://example.org/contact', 'Short path matches itself');
+check(!$rules->findRedirectByPath('we/contact/them'), 'Path rule is not a loose pattern');
+check(is_numeric($rules->save(7, '/old-shop/(.*)', 'shop/$1', '301')), 'Leading slash pattern');
+check($rules->findRedirectByPath('old-shop/hats?size=l')['to'] === 'https://example.org/shop/hats?size=l',
+	'Leading slash capture');
+check(is_numeric($rules->save(8, 'promo?code=1', 'offers', '301')), 'Rule with its own query');
+check($rules->findRedirectByPath('promo?code=1')['to'] === 'https://example.org/offers', 'Query rule matches exactly');
+check(!$rules->findRedirectByPath('promo?code=2'), 'Query rule ignores other queries');
 Seo::$i->set('redirects', $rules);
 $redirects = fixture(ether\seo\controllers\RedirectsController::class);
 $redirects->response = new yii\web\Response();
@@ -318,4 +332,26 @@ foreach ([
 	check($site->response->headers->has('Link') === $expected, "Staging canonical $format $status");
 	$site->env = 'production';
 }
+
+// One rule decides whether the site is kept out of search indexes.
+$settings = Seo::$i->getSettings();
+$html = fn() => $site->response = new yii\web\Response(['format' => yii\web\Response::FORMAT_HTML, 'statusCode' => 200]);
+$site->env = 'live';
+check(Seo::$i->isIndexingBlocked(), 'Unlisted environment is blocked');
+$settings->productionEnvironments = ['production', 'live'];
+check(!Seo::$i->isIndexingBlocked(), 'Listed environment is indexable');
+$site->devMode = true;
+check(Seo::$i->isIndexingBlocked(), 'Dev mode is blocked');
+check((new ether\seo\models\data\SeoData())->robots === 'none, noimageindex', 'Meta tag follows the same rule');
+$settings->productionEnvironments = 'staging, *';
+check(!Seo::$i->isIndexingBlocked(), 'Wildcard never blocks');
+$site->devMode = false;
+$site->env = 'production';
+$settings->productionEnvironments = ['production'];
+
+$settings->canonicalHeader = false;
+$html();
+Seo::$i->onAfterRequest();
+check(!$site->response->headers->has('Link'), 'Canonical header can be turned off');
+$settings->canonicalHeader = true;
 echo "Public URL and header checks passed.\n";

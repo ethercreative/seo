@@ -194,6 +194,14 @@ foreach ([
 	'name="twitter:title" content="' . $escaped . ' - Test site"',
 ] as $expected)
 	check(str_contains($html, $expected), 'Meta output ' . $expected);
+check(str_contains($html, 'property="og:type" content="website"'), 'Default og:type');
+foreach (['article' => 'article', 'video.movie' => 'video.movie', '"><script>' => 'website', '' => 'website'] as $given => $expected) {
+	$typed = $view->render('meta.twig', [
+		'craft' => ['seo' => $var, 'app' => ['language' => 'en', 'i18n' => ['siteLocaleIds' => ['en']]]],
+		'siteName' => 'Test site', 'siteUrl' => 'https://example.org/', 'ogType' => (string)$given,
+	]);
+	check(str_contains($typed, 'property="og:type" content="' . $expected . '"'), 'og:type ' . $given);
+}
 echo "Default Twig meta template checks passed.\n";
 check(!str_contains($html, 'og:image'), 'Omit unavailable image');
 
@@ -208,6 +216,32 @@ $locked = new SeoData(null, null, [
 check((string)$locked->title === 'Article - Test site', 'Locked template token');
 check($locked->keywords === [['keyword' => 'one', 'rating' => 'neutral']], 'Keyword normalization');
 check($locked->advanced['robots'] === ['nofollow'], 'Robot directives');
+
+// A field's own default directives apply until an element sets its own.
+$defaults = fixture(ether\seo\fields\SeoField::class);
+$defaults->handle = 'seo';
+$defaults->robots = ['noindex', 'bogus'];
+check((new SeoData($defaults, null, []))->advanced['robots'] === ['noindex'], 'Field robots default');
+check((new SeoData($defaults, null, ['advanced' => ['robots' => ['nofollow']]]))->advanced['robots'] === ['nofollow'],
+	'Element robots win');
+
+// Text left at its default keeps following the element instead of being frozen.
+$page = new class extends craft\base\Element {
+	public function __construct() {}
+	public function getFieldLayout(): ?craft\models\FieldLayout { return null; }
+	public function behaviors(): array { return []; }
+	public function getSite(): craft\models\Site { return fixture(craft\models\Site::class); }
+};
+$page->title = 'Article';
+$stored = $defaults->serializeValue(new SeoData($defaults, $page, [
+	'titleRaw' => ['1' => 'Article'],
+	'social' => ['twitter' => ['title' => 'Article - Test site', 'description' => 'Own words']],
+]), $page);
+check($stored->titleRaw === [], 'Default title token is not stored');
+check($stored->social['twitter']->title === '' && $stored->social['twitter']->description === 'Own words',
+	'Inherited social title is not stored');
+$stored = $defaults->serializeValue(new SeoData($defaults, $page, ['titleRaw' => ['1' => 'Custom']]), $page);
+check($stored->titleRaw === ['1' => 'Custom'], 'Custom title is stored');
 
 $extension = new ether\seo\web\twig\Extension();
 foreach (['entry', 'product', 'category'] as $key) {
@@ -313,7 +347,13 @@ foreach (['first', 'second'] as $id) {
 		],
 		'titleTemplate' => Seo::$i->getSettings()->title,
 		'isHome' => true, 'isPro' => true, 'hasPreview' => true,
+		'urlPrefix' => 'https://second.example/fr/news/', 'slugInUrl' => true, 'slug' => 'story',
+		'indexingBlocked' => $id === 'second',
 	]);
+	check(preg_match('~<span class="seo--snippet-url">https://second\.example/fr/news/<span id="' . $id . 'Slug">story</span></span>~', $rendered) === 1,
+		'Snippet URL');
+	check(str_contains($rendered, 'seo--panel seo--keywords-panel seo--keywords-panel-empty'), 'Keyword placeholder');
+	check(str_contains($rendered, 'class="warning with-icon"') === ($id === 'second'), 'Indexing notice');
 	check(str_contains($rendered, 'id="' . $id . 'Field"'), 'Field root');
 	check(str_contains($rendered, 'value="' . $escaped . '"'), 'Literal editable input');
 	check(str_contains($rendered, 'Locked &amp; safe') && !str_contains($rendered, 'IGNORED'), 'Locked input');

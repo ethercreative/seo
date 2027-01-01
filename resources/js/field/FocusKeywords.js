@@ -32,6 +32,7 @@ export default class FocusKeywords {
 		this.keywordsField = document.getElementById(`${namespace}Keywords`);
 		this.scoreField = document.getElementById(`${namespace}Score`);
 		
+		this.panelElem = document.getElementById(`${namespace}KeywordsPanel`);
 		this.keywordElem = document.getElementById(`${namespace}Keyword`);
 		this.ratingElem = document.getElementById(`${namespace}Rating`);
 		
@@ -208,6 +209,12 @@ export default class FocusKeywords {
 	 * Update the hidden inputs when the keywords change
 	 */
 	onKeywordsChange = () => {
+		// Show the placeholder rather than an empty checklist
+		this.panelElem && this.panelElem.classList.toggle(
+			'seo--keywords-panel-empty',
+			!this.keywords.length
+		);
+
 		// Store the keywords in the hidden field, keep track of the ratings
 		const ratingOccurrence = {};
 		

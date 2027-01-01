@@ -315,9 +315,11 @@ class Seo extends Plugin
 	{
 		$response = Craft::$app->getResponse();
 
+		$this->allowPreviewOrigin();
+
 		// Keep every response out of search indexes away from production,
 		// including files, feeds, JSON and error pages.
-		if (Craft::$app->env !== 'production')
+		if ($this->isIndexingBlocked())
 			$response->getHeaders()->set('x-robots-tag', 'none, noimageindex');
 
 		if (!in_array($response->format, [\yii\web\Response::FORMAT_HTML, \craft\web\TemplateResponseFormatter::FORMAT], true) ||
@@ -325,6 +327,62 @@ class Seo extends Plugin
 			return;
 
 		$this->seo->injectHeaders();
+	}
+
+	/**
+	 * Whether search engines are being kept out of the whole site: outside the
+	 * production environments, or whenever dev mode is on. The robots meta
+	 * tag, the `X-Robots-Tag` header and robots.txt all follow this one rule.
+	 */
+	public function isIndexingBlocked (): bool
+	{
+		$environments = $this->getSettings()->productionEnvironments ?? ['production'];
+		if (is_string($environments))
+			$environments = preg_split('/[\s,]+/', $environments, -1, PREG_SPLIT_NO_EMPTY);
+		if (!is_array($environments) || !$environments)
+			$environments = ['production'];
+
+		if (in_array('*', $environments, true))
+			return false;
+
+		return Craft::$app->config->general->devMode
+			|| !in_array(Craft::$app->env, $environments, true);
+	}
+
+	/**
+	 * The keyword checklist reads a tokenised preview of the page from the
+	 * control panel. When the control panel and the site are on different
+	 * hosts the browser needs our permission for that. Give it only to this
+	 * install's own control panel and site hosts, and only for previews.
+	 */
+	private function allowPreviewOrigin (): void
+	{
+		$request = Craft::$app->getRequest();
+		if (!$request->getIsSiteRequest() || !$request->getIsPreview() || $request->getToken() === null)
+			return;
+
+		$origin = $request->getOrigin();
+		if (!is_string($origin) || $origin === '')
+			return;
+
+		$urls = [Craft::$app->config->general->baseCpUrl];
+		foreach (Craft::$app->getSites()->getAllSites(true) as $site)
+			$urls[] = $site->getBaseUrl();
+
+		foreach ($urls as $url) {
+			$parts = is_string($url) ? parse_url($url) : false;
+			if (!$parts || empty($parts['scheme']) || empty($parts['host']))
+				continue;
+			$allowed = strtolower($parts['scheme'] . '://' . $parts['host']) .
+				(isset($parts['port']) ? ':' . $parts['port'] : '');
+			if ($allowed !== strtolower($origin))
+				continue;
+
+			$headers = Craft::$app->getResponse()->getHeaders();
+			$headers->set('Access-Control-Allow-Origin', $origin);
+			$headers->add('Vary', 'Origin');
+			return;
+		}
 	}
 
 	/**

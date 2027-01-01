@@ -40,6 +40,8 @@ When moving from your old, awful site to your shiny new Craft one, you’ll want
 
 SEO for Crafts redirect manager lets you easily add 301 & 302 redirects, with full .htaccess style regex support!
 
+A visitor’s query string (campaign tags, for example) doesn’t stop a redirect from matching, and is passed on to the destination. To redirect one specific query string, include it in the URI.
+
 Redirects support [PCRE regex syntax](http://php.net/manual/en/reference.pcre.pattern.syntax.php). By default, all `/` and `?` not inside parenthesis are escaped. To prevent any escaping include the opening and closing forward slashes and flags: `/^blog$/i`. All redirects are given the insensitive flag, unless overwritten.
 
 **Redirect Regex Example**  
@@ -68,9 +70,23 @@ Before using the SEO field type, you’ll need to ensure all the settings are co
 
 ### Environment Setup
 
-Ensure that your Production environment’s name is `production` (going with Craft’s convention). All other environments will get `X-Robots-Tag: none, noimageindex` headers added to every web response, to prevent search engines from indexing duplicate content.
+By default only an environment named `production` (Craft’s convention) is open to search engines. Every other environment, and any environment with dev mode on, gets `X-Robots-Tag: none, noimageindex` on every response and the same value in the robots meta tag, to keep staging and development copies out of search results.
 
-Environment names are typically defined by an `ENVIRONMENT` environment variable.
+The environment name comes from Craft’s `CRAFT_ENVIRONMENT` environment variable. If your live environment is called something else, list it in `config/seo.php`:
+
+```php
+<?php
+
+return [
+    // Environments search engines may index. Use '*' to never block by environment.
+    'productionEnvironments' => ['production', 'live'],
+
+    // Set to false to stop sending the canonical URL as a `Link` response header.
+    'canonicalHeader' => true,
+];
+```
+
+While indexing is blocked, the SEO field’s Advanced tab says so.
 
 ### Fieldtype Usage
 
@@ -91,6 +107,15 @@ This assumes that you will be creating a variable call `seo` in your templates t
 - **Canonical also as a header**: In addition to the `<link rel="canonical">`, the plugin adds an HTTP `Link: <...>; rel="canonical"` header on every frontend response.
 
 Tip: If you prefer to use an SEO object directly (e.g. for non-element templates), set a variable named `seo` in your template to `craft.seo.custom(...)` or include your element’s field value, and the hook will use it.
+
+### Open Graph type
+
+`og:type` is `website` by default. To change it for a template, set `ogType` before the hook runs. In a template that extends a layout, put it at the top, outside any block:
+
+```twig
+{% extends '_layout' %}
+{% set ogType = 'article' %}
+```
 
 ### Custom SEO Object
 
@@ -127,8 +152,7 @@ All parameters are optional.
 ### Robots, noindex and robots.txt
 
 - **Environment protection**
-  - On any environment where `Craft::$app->env` is not `production`, every response gets an `X-Robots-Tag: none, noimageindex` header automatically to avoid accidental indexing of staging/dev. Keep production named exactly `production`.
-  - When Craft’s `devMode` is enabled, the rendered `<meta name="robots">` will also be `none, noimageindex`.
+  - Outside your production environments (see [Environment Setup](#environment-setup)), or whenever Craft’s `devMode` is on, every response gets an `X-Robots-Tag: none, noimageindex` header and the rendered `<meta name="robots">` says the same.
 
 - **Per‑entry robots directives (noindex, nofollow, etc.)**
   - In the entry editor, open your SEO field → Advanced tab → toggle the directives you need. Available switches include `noindex`, `nofollow`, `noarchive`, `nosnippet`, `notranslate`, `noimageindex`.
@@ -136,7 +160,7 @@ All parameters are optional.
   - If the element has an `expiryDate`, the plugin adds `unavailable_after: <date>` to the meta and headers automatically.
 
 - **Global defaults**
-  - Set the default robots directives in SEO → Settings → Robots. New entries inherit these defaults; you can override per entry in the Advanced tab.
+  - Set the default robots directives in SEO → Settings → Robots, or per field in the field’s settings. Elements without directives of their own use the field’s defaults, then the global ones; you can override per entry in the Advanced tab.
 
 - **robots.txt**
   - The plugin serves `robots.txt` at `/robots.txt` and renders it from the template you configure in SEO → Settings → Robots.
@@ -147,7 +171,7 @@ All parameters are optional.
     Sitemap: {{ url(seo.sitemapName ~ '.xml') }}
 
     {# Disallows #}
-    {% if craft.app.config.env != 'production' %}
+    {% if craft.seo.indexingBlocked %}
     User-agent: *
     Disallow: /
     {% else %}
@@ -160,6 +184,7 @@ All parameters are optional.
 
 - Set a canonical URL per entry in the SEO field → Advanced tab. Leave blank to fall back to the current page URL.
 - Output is provided both as `<link rel="canonical" href="...">` and as an HTTP `Link` header, which some crawlers prefer.
+- To leave the header out, set `canonicalHeader` to `false` in `config/seo.php`. The plugin also leaves it out when your template has already sent a canonical `Link` header of its own.
 
 ### Using a custom meta template
 

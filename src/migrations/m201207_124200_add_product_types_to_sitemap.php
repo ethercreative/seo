@@ -16,7 +16,7 @@ class m201207_124200_add_product_types_to_sitemap extends Migration
 	 */
 	public function safeUp()
 	{
-		$this->dropCheck();
+		$this->_dropGroupCheck();
 		$this->alterColumn(SitemapRecord::$tableName, 'group', $this->enum('group', [
 			'sections', 'categories', 'productTypes', 'customUrls',
 		])->notNull());
@@ -27,20 +27,26 @@ class m201207_124200_add_product_types_to_sitemap extends Migration
 	 */
 	public function safeDown()
 	{
-		$this->dropCheck();
-		$this->alterColumn(SitemapRecord::$tableName, $this->enum('group', [
+		$this->_dropGroupCheck();
+		$this->alterColumn(SitemapRecord::$tableName, 'group', $this->enum('group', [
 			'sections', 'categories', 'customUrls',
 		])->notNull());
 	}
 
 	/**
-	 * Drop group check.
+	 * Drop group check. Not called `dropCheck`: Yii's migration class has a
+	 * public method of that name with different arguments.
 	 */
-	protected function dropCheck()
+	private function _dropGroupCheck()
 	{
 		if ($this->db->getIsMysql())
 			return;
 
-		$this->db->createCommand()->dropCheck('seo_sitemap_group_check', SitemapRecord::$tableName)->execute();
+		// The constraint isn't there on every install, and a failed statement
+		// would abort the whole migration on PostgreSQL.
+		$this->execute(
+			'ALTER TABLE ' . $this->db->quoteTableName(SitemapRecord::$tableName) .
+			' DROP CONSTRAINT IF EXISTS ' . $this->db->quoteColumnName('seo_sitemap_group_check')
+		);
 	}
 }

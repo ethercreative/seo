@@ -111,7 +111,26 @@ class RedirectsService extends Component
 	public function findRedirectByPath ($path)
 	{
 		$redirects = $this->findAllRedirects(true);
+		$path = (string)$path;
 
+		// Rules are tried against the path with its query string first, so a
+		// rule can target one. Failing that they are tried against the path
+		// alone, and the visitor's query string (campaign tags and the like)
+		// is passed on to the destination.
+		$attempts = [[$path, null]];
+		if (($at = strpos($path, '?')) !== false)
+			$attempts[] = [substr($path, 0, $at), substr($path, $at + 1)];
+
+		foreach ($attempts as [$candidate, $query]) {
+			if ($found = $this->_match($redirects, $candidate, $query))
+				return $found;
+		}
+
+		return false;
+	}
+
+	private function _match ($redirects, string $path, ?string $query)
+	{
 		foreach ($redirects as $redirect) {
 			$target = $redirect['to'];
 			if (trim($redirect['uri'], '/') !== $path) {
@@ -122,6 +141,15 @@ class RedirectsService extends Component
 				$target = preg_replace($pattern, $target, $path, -1, $matches);
 				if (!$matches || $target === null)
 					continue;
+			}
+
+			if ($query !== null && $query !== '' && !str_contains($target, '?')) {
+				$fragment = '';
+				if (($hash = strpos($target, '#')) !== false) {
+					$fragment = substr($target, $hash);
+					$target = substr($target, 0, $hash);
+				}
+				$target .= '?' . $query . $fragment;
 			}
 
 			// A relative rule must stay relative even after capture substitution.
@@ -331,14 +359,22 @@ class RedirectsService extends Component
 	 */
 	private function _isRedirectRegex ($uri)
 	{
-		// A normal path can also end in a segment like "/us". Only treat
-		// it as delimited if it is a complete pattern with valid modifiers.
-		$explicit = preg_match('~^/.+/[imsxXuUAJDnSr]+$~D', $uri) && @preg_match($uri, '') !== false;
+		// A normal path can also start with a slash and end in a segment like
+		// "/us" or "/mix". Only treat it as a delimited pattern if it has valid
+		// modifiers and actually uses pattern syntax between its delimiters.
+		$explicit = preg_match('~^/(.+)/[imsxXuUAJDnSr]+$~D', $uri, $body)
+			&& strpbrk($body[1], '^$()[]{}*+?|\\') !== false
+			&& @preg_match($uri, '') !== false;
 		if (!$explicit && preg_match('~^/\^.*?/[a-z]*$~iD', $uri))
 			return false;
 
 		if (!$explicit)
 		{
+			// Paths are matched without their outer slashes, as plain rules are.
+			$uri = ltrim($uri, '/');
+			if (str_ends_with($uri, '/') && !str_ends_with($uri, '\\/'))
+				$uri = substr($uri, 0, -1);
+
 			// Escape all non-escaped `?` not inside parentheses
 			$i = preg_match_all(
 				'/(?<!\\\\)\?(?![^(]*\))/',

@@ -40,6 +40,15 @@ class Variable
 		return new SeoData(null, null, $config);
 	}
 
+	/**
+	 * Whether search engines are being kept out of the whole site
+	 * (see the `productionEnvironments` setting).
+	 */
+	public function getIndexingBlocked (): bool
+	{
+		return \ether\seo\Seo::$i->isIndexingBlocked();
+	}
+
 	// Social
 	// =========================================================================
 

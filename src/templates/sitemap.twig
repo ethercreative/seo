@@ -255,22 +255,18 @@
 		<div class="field">
 			<div class="heading">
 				<label>Custom URLs</label>
-				<div class="instructions">Add additional URLs that may not appear in Craft (i.e. public templates). <strong>Do not include {{ siteUrl }}</strong></div>
+				<div class="instructions">Add additional URLs that may not appear in Craft (i.e. public templates). Enter a path such as <code>offers/summer</code>, or a full URL on this site.</div>
 			</div>
 		</div>
 
 		<input type="hidden" name="customUrls" value="">
 
 		<style>
+			/* The URL box uses Craft's own text input, so it is the same height
+			   as the dropdowns beside it and has the same focus ring. */
 			.seo--custom-url-td {
-				padding: 0 !important;
-			}
-			.seo--custom-url-input {
-				width: 100%;
-				padding: 12px 0;
-			}
-			.seo--custom-url-input:not(:focus) {
-				border: 2px solid #fff;
+				padding-top: 6px !important;
+				padding-bottom: 6px !important;
 			}
 		</style>
 		<table class="data fullwidth" id="customUrls">
@@ -298,7 +294,7 @@
 						value="-1"
 					/>
 					<input
-						class="seo--custom-url-input" maxlength="255" required
+						class="text fullwidth seo--custom-url-input" maxlength="255" required
 						placeholder="URL"
 						name="customUrls[{i}][url]"
 					/>
@@ -344,7 +340,7 @@
 								value="{{ custom.id }}"
 							/>
 							<input
-								class="seo--custom-url-input" maxlength="255" required
+								class="text fullwidth seo--custom-url-input" maxlength="255" required
 								placeholder="URL"
 								type="text"
 								name="customUrls[{{ loop.index }}][url]"

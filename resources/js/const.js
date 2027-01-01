@@ -15,7 +15,7 @@ export const SEO_RATING_LABEL = {
 };
 
 export const SEO_REASONS = {
-	noContent: 'You don\'t have any content, adding some would be a good start!',
+	noContent: 'The preview of this page has no text to analyse. Add some content, or if the page already has some, check that the section\'s first preview target shows it without needing JavaScript.',
 	
 	titleLengthFailMin: 'The title contains {l} characters which is less than the recommended minimum of 40 characters.',
 	titleLengthFailMax: 'The title contains {l} characters which is greater than the recommended maximum of 60 characters.',
