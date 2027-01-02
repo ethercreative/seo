@@ -144,6 +144,7 @@
 		elements: settings.socialImage|length ? craft.assets.id(settings.socialImage).all() : null,
 		limit: 1,
 		elementType: 'craft\\elements\\Asset',
+		viewMode: 'large',
 	}) }}
 {% else %}
 	{{ forms.field(
@@ -156,6 +157,16 @@
 
 {# Only show this option on a per-field basis, not globally #}
 {% if globalSettings is defined %}
+	{{ forms.textField({
+		label: 'Social Image Field',
+		instructions: 'The handle of an assets field on the same entry, e.g. `heroImage`. When the author hasn’t chosen a social image, the first image in that field is used, ahead of the image above. Leave empty to use only the image above.',
+		name: 'socialImageField',
+		id: 'socialImageField',
+		class: 'code',
+		placeholder: 'heroImage',
+		value: settings.socialImageField ?? '',
+	}) }}
+
 	{{ forms.lightswitchField({
 		label: 'Hide Social Meta Tab',
 		instructions: 'Will hide the social meta tab when switched on. This is useful if you have pre-existing social media fields.',

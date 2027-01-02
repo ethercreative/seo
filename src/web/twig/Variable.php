@@ -49,6 +49,14 @@ class Variable
 		return \ether\seo\Seo::$i->isIndexingBlocked();
 	}
 
+	/**
+	 * Whether the canonical tag should be output (the `canonicalTag` setting).
+	 */
+	public function getCanonicalTag (): bool
+	{
+		return (bool)(\ether\seo\Seo::$i->getSettings()->canonicalTag ?? true);
+	}
+
 	// Social
 	// =========================================================================
 

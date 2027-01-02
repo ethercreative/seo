@@ -3,6 +3,7 @@
 namespace ether\seo\controllers;
 
 use Craft;
+use craft\helpers\DateTimeHelper;
 use craft\web\Controller;
 use ether\seo\Seo;
 use ether\seo\web\assets\RedirectsAsset;
@@ -15,6 +16,9 @@ use yii\web\HttpException;
 
 class RedirectsController extends Controller
 {
+
+	/** How many redirects each site's table shows before "Show more" */
+	const PAGE_SIZE = 100;
 
 	/**
 	 * Every action here reads or changes redirects, so none of them may be
@@ -31,7 +35,7 @@ class RedirectsController extends Controller
 		$this->requirePermission('manageRedirects');
 
 		$method = match ($action->id) {
-			'index' => ['GET', 'HEAD'],
+			'index', 'list' => ['GET', 'HEAD'],
 			'save', 'sort' => ['POST'],
 			'bulk' => ['PUT'],
 			'delete' => ['DELETE'],
@@ -66,9 +70,50 @@ class RedirectsController extends Controller
 			'crumbs' => [
 				['label' => 'SEO', 'url' => 'index'],
 			],
-			'redirects' => Seo::$i->redirects->findAllRedirects(),
+			'pages' => array_combine(array_keys($sites), array_map(
+				static fn ($siteId) => Seo::$i->redirects->findPage($siteId, 0, self::PAGE_SIZE),
+				array_keys($sites)
+			)),
+			'pageSize' => self::PAGE_SIZE,
 			'sites' => $sites,
 		]);
+	}
+
+	/**
+	 * More rows of one site's redirects: the next page, a search, or
+	 * (with `all`) everything, which reordering needs.
+	 */
+	public function actionList ()
+	{
+		$request = Craft::$app->getRequest();
+		$siteId = $request->getQueryParam('siteId', 'null');
+		$offset = $request->getQueryParam('offset', 0);
+		$search = $request->getQueryParam('q', '');
+
+		if (($siteId !== 'null' && !ctype_digit((string)$siteId)) ||
+			!ctype_digit((string)$offset) || !is_string($search) || mb_strlen($search) > 255)
+			throw new BadRequestHttpException('Invalid redirect list request.');
+
+		$page = Seo::$i->redirects->findPage(
+			$siteId,
+			(int)$offset,
+			$request->getQueryParam('all') ? null : self::PAGE_SIZE,
+			$search
+		);
+
+		$formatter = Craft::$app->getFormatter();
+		$page['rows'] = array_map(static fn (array $row) => [
+			'id' => (int)$row['id'],
+			'order' => (int)$row['order'],
+			'uri' => (string)$row['uri'],
+			'to' => (string)$row['to'],
+			'type' => (string)($row['type'] ?: '301'),
+			'added' => ($date = DateTimeHelper::toDateTime($row['dateCreated']))
+				? $formatter->asDatetime($date, 'short')
+				: '',
+		], $page['rows']);
+
+		return $this->asJson(['success' => true] + $page);
 	}
 
 	/**

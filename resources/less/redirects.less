@@ -139,3 +139,108 @@
 	}
 
 }
+// Long URIs must not push the Type, Reorder and Delete columns off screen
+form[data-redirects] {
+	max-width: 100%;
+	overflow-x: auto;
+
+	td {
+		overflow-wrap: anywhere;
+	}
+
+	td:nth-child(1),
+	td:nth-child(2) {
+		min-width: 160px;
+	}
+
+	td:nth-child(3),
+	td:nth-child(4),
+	td.thin {
+		white-space: nowrap;
+	}
+}
+
+// The "Add new redirect" fields share the row and wrap when it is too narrow
+.redirects--form .fields:not(.down) {
+	flex-wrap: wrap;
+	gap: 10px;
+
+	> input,
+	> .text {
+		flex: 1 1 220px;
+		min-width: 0;
+		margin-right: 0 !important;
+	}
+
+	.select {
+		margin-right: 0 !important;
+	}
+}
+
+// Search, counts and paging around each site's table
+.redirects--tools,
+.redirects--more {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 10px;
+
+	&[hidden] {
+		display: none;
+	}
+}
+
+.redirects--tools {
+	margin-bottom: 10px;
+
+	input {
+		flex: 0 1 280px;
+	}
+}
+
+.redirects--more {
+	margin-top: 10px;
+}
+
+// Dragging only makes sense with the whole list in front of you
+.redirects--no-sort .move {
+	visibility: hidden;
+}
+
+// A submit button with its spinner beside it
+.redirects--submit {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+// Editing happens in place: the row's cells become fields, and Save / Cancel
+// take the place of the date and row actions.
+tr.redirects--edit-row {
+	background-color: #f3f7fc;
+
+	td,
+	td:first-child,
+	td:last-child {
+		padding: 6px 8px !important;
+		vertical-align: middle;
+	}
+
+	td:first-child {
+		padding-left: 12px !important;
+	}
+
+	.select,
+	.select select {
+		white-space: nowrap;
+	}
+}
+
+.redirects--edit-actions {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 6px;
+
+	white-space: nowrap;
+}

@@ -135,6 +135,12 @@ export default class TextStatistics {
 		text = text
 				// Strip tags
 				.replace(/<[^>]+>/g, '')
+
+				// Collapse every run of whitespace first. The patterns below
+				// take quadratic time on long runs of spaces, which pages
+				// with deep indentation are full of.
+				.replace(/\s+/g, ' ')
+				.trim()
 				
 				// Replace commas, hyphens etc (count them as spaces)
 				.replace(/[,:;()-]/g, ' ')

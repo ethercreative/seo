@@ -147,7 +147,10 @@
 						{% set defaults = value.titleAsTokens %}
 						{% for t in titleTemplate %}
 							{% set defaultTitle = defaults[t.key] ?? t.template %}
-							{% set v = t.locked ? defaultTitle : (value.titleRaw[t.key] ?? defaultTitle) %}
+							{% set raw = value.titleRaw[t.key] ?? null %}
+							{# Emptied on purpose: stored as a single space so it isn't mistaken for "not set" #}
+							{% set blank = not t.locked and raw is not null and raw != '' and raw|trim == '' %}
+							{% set v = t.locked ? defaultTitle : (blank ? '' : (raw ?? defaultTitle)) %}
 							{% if t.locked %}
 								<span class="seo--snippet-title-locked" data-key="{{ t.key }}">{{ v }}</span>
 							{% else %}
@@ -155,7 +158,7 @@
 								<input
 									type="hidden"
 									name="{{ name }}[titleRaw][{{ t.key }}]"
-									value="{{ v }}"
+									value="{{ blank ? ' ' : v }}"
 								/>
 							{% endif %}
 						{% endfor %}

@@ -48,17 +48,165 @@ export default class Redirects {
 			);
 		}
 		
+		this.initPaging();
 		this.initTables();
+	}
+
+	// Paging
+	// =========================================================================
+
+	/**
+	 * Each site's table starts with its first page of redirects. More are
+	 * fetched on request, and a search asks the server, so a site with
+	 * thousands of redirects still opens quickly.
+	 */
+	initPaging () {
+		this.pages = {};
+
+		Object.keys(this.tables).forEach(siteId => {
+			const tools = document.querySelector(`[data-redirect-tools="${siteId}"]`)
+				, more  = document.querySelector(`[data-redirect-more="${siteId}"]`);
+			if (!tools || !more) return;
+
+			const all = Number(tools.dataset.all) || 0;
+			const state = this.pages[siteId] = {
+				tools, more,
+				all,                    // redirects this site has
+				total: all,             // redirects matching the search
+				offset: this.rows(siteId).length, // rows fetched from the server
+				nextOrder: Number(tools.dataset.nextOrder) || 0,
+				q: "",
+				request: 0,
+			};
+
+			let timer;
+			tools.querySelector("[data-redirect-search]").addEventListener("input", e => {
+				clearTimeout(timer);
+				timer = setTimeout(() => {
+					const q = e.target.value.trim();
+					if (q === state.q) return;
+					state.q = q;
+					this.load(siteId, { replace: true });
+				}, 300);
+			});
+
+			more.querySelector("[data-more]").addEventListener("click", () => this.load(siteId));
+			more.querySelector("[data-all]").addEventListener("click", () => this.load(siteId, { all: true }));
+
+			this.updatePaging(siteId);
+		});
+	}
+
+	rows (siteId) {
+		return Array.from(this.tables[siteId].querySelectorAll("tr[data-id]"));
+	}
+
+	/**
+	 * Whether every redirect of the site is on screen, in order. Dragging
+	 * rows into a new order is only offered then: moving a row past ones
+	 * that aren't loaded can't be saved correctly.
+	 */
+	canSort (siteId) {
+		const state = this.pages[siteId];
+		return !state || (state.q === "" && state.offset >= state.all);
+	}
+
+	updatePaging (siteId) {
+		const state = this.pages[siteId];
+		if (!state) return;
+
+		// The row being edited is swapped out for its form, so count it too
+		const shown = this.rows(siteId).length + (this.editSite === siteId ? 1 : 0)
+			, left = Math.max(0, state.total - state.offset);
+
+		state.tools.hidden = state.all <= 10 && state.q === "";
+		state.tools.querySelector("[data-redirect-count]").textContent = state.q !== ""
+			? `${state.total} of ${state.all} match`
+			: left > 0 ? `Showing ${shown} of ${state.all}` : "";
+
+		state.more.hidden = left === 0;
+		state.more.querySelector("[data-more]").textContent = `Show ${Math.min(left, 100)} more`;
+		state.more.querySelector("[data-sort-note]").hidden = state.q !== "";
+
+		this.tableForms[siteId]?.classList.toggle("redirects--no-sort", !this.canSort(siteId));
+	}
+
+	load (siteId, { replace = false, all = false } = {}) {
+		const state = this.pages[siteId];
+		if (!state) return;
+
+		const request = ++state.request
+			, spinner = state.more.querySelector(".spinner")
+			, offset = replace ? 0 : state.offset;
+
+		spinner.classList.remove("hidden");
+
+		Craft.sendActionRequest("GET", "seo/redirects/list", {
+			params: { siteId, offset, q: state.q, ...(all ? { all: 1 } : {}) },
+		}).then(({ data }) => {
+			// A newer search or page has been asked for since
+			if (request !== state.request) return;
+
+			if (replace) {
+				if (this.editSite === siteId) this.cancelCurrentEdit();
+				this.rows(siteId).forEach(row => row.remove());
+			}
+
+			const have = new Set(this.rows(siteId).map(row => row.dataset.id));
+			data.rows.forEach(({ id, order, uri, to, type, added }) => {
+				// A redirect added a moment ago is already in the table
+				if (have.has(String(id))) {
+					const row = this.tables[siteId].querySelector(`tr[data-id="${id}"]`);
+					delete row.dataset.local;
+					this.tables[siteId].appendChild(row);
+					return;
+				}
+				this.tables[siteId].appendChild(this.rowStatic(id, order, uri, to, type, siteId, added));
+			});
+
+			state.offset = offset + data.rows.length;
+			state.total = data.total;
+			state.all = data.all;
+			state.nextOrder = data.nextOrder;
+
+			this.updatePaging(siteId);
+			this.initTables();
+		}).catch(() => {
+			if (request === state.request)
+				Craft.cp.displayError("SEO: Could not load redirects.");
+		}).finally(() => {
+			if (request === state.request)
+				spinner.classList.add("hidden");
+		});
+	}
+
+	/**
+	 * Keeps the counts right after a redirect is added or removed here
+	 */
+	counted (siteId, change, order = null) {
+		const state = this.pages[siteId];
+		if (!state) return;
+
+		state.all += change;
+		state.total += change;
+		if (order !== null)
+			state.nextOrder = Math.max(state.nextOrder, Number(order) + 1);
+
+		this.updatePaging(siteId);
 	}
 	
 	initTables () {
 		Object.keys(this.tables).forEach(key => {
-			if (this.tables[key].__sorter)
+			if (this.tables[key].__sorter) {
 				this.tables[key].__sorter.destroy();
+				this.tables[key].__sorter = null;
+			}
 
-			this.tables[key].__sorter = new Craft.DataTableSorter(this.tables[key].parentNode, {
-				onSortChange: () => this.onSort(this.tables[key]),
-			});
+			if (this.canSort(key)) {
+				this.tables[key].__sorter = new Craft.DataTableSorter(this.tables[key].parentNode, {
+					onSortChange: () => this.onSort(this.tables[key]),
+				});
+			}
 
 			[].slice.call(this.tables[key].getElementsByTagName("tr")).forEach(row => {
 				if (row.dataset.bound || !row.dataset.id) return;
@@ -90,7 +238,10 @@ export default class Redirects {
 			, siteId = form.elements[this.namespaceField("siteId")];
 
 		const order = Array.from(this.tables[siteId.value].querySelectorAll("tr[data-id]"))
-			.reduce((next, row) => Math.max(next, Number(row.dataset.order) + 1), 0);
+			.reduce(
+				(next, row) => Math.max(next, Number(row.dataset.order) + 1),
+				this.pages[siteId.value]?.nextOrder || 0
+			);
 
 		// Validate
 		if (!Redirects._validate(uri, to, spinner))
@@ -104,9 +255,16 @@ export default class Redirects {
 			type: type.value,
 			siteId: siteId.value,
 		}, ({redirect: saved}) => {
-			this.tables[saved.siteId ?? 'null'].appendChild(this.rowStatic(
-				saved.id, saved.order, saved.uri, saved.to, saved.type, saved.siteId
-			));
+			const site = saved.siteId ?? 'null'
+				, added = this.rowStatic(
+					saved.id, saved.order, saved.uri, saved.to, saved.type, saved.siteId
+				);
+			// Not one of the rows fetched from the server, so "Show more"
+			// must not count it when working out where to continue from.
+			if (!this.canSort(site)) added.dataset.local = "1";
+			else if (this.pages[site]) this.pages[site].offset++;
+			this.tables[site].appendChild(added);
+			this.counted(site, 1, saved.order);
 			
 			Craft.cp.displayNotice(
 				"SEO: Redirect added successfully!"
@@ -159,9 +317,12 @@ export default class Redirects {
 			siteId: siteId.value,
 		}, ({ redirects: newRedirects }) => {
 			newRedirects.forEach(({ id, order, uri, to, type, siteId }) => {
-				this.tables[siteId || 'null'].appendChild(this.rowStatic(
-					id, order, uri, to, type, siteId
-				));
+				const site = siteId || 'null'
+					, added = this.rowStatic(id, order, uri, to, type, siteId);
+				if (!this.canSort(site)) added.dataset.local = "1";
+				else if (this.pages[site]) this.pages[site].offset++;
+				this.tables[site].appendChild(added);
+				this.counted(site, 1, order);
 			});
 			
 			Craft.cp.displayNotice('SEO: Redirects added successfully!');
@@ -229,28 +390,31 @@ export default class Redirects {
 		const editRows = this.rowEdit(id, order, uri, to, type);
 
 		this.editRow = row;
+		this.editSite = siteId;
 		this.editRow.setAttribute('data-added', added);
 
 		this.cancelCurrentEdit = () => {
 			this.tables[siteId].insertBefore(row, editRows[0]);
 			this.tables[siteId].removeChild(editRows[0]);
-			this.tables[siteId].removeChild(editRows[1]);
 			
 			this.cancelCurrentEdit = () => {};
 			this.editRow = null;
+			this.editSite = null;
 		};
 		
 		this.tables[siteId].insertBefore(
 			editRows[0],
 			row
 		);
-		
-		this.tables[siteId].insertBefore(
-			editRows[1],
-			row
-		);
-		
-		editRows[0].getElementsByTagName("input")[1].focus();
+
+		// Enter saves (it is a form); Escape backs out
+		editRows[0].addEventListener("keydown", event => {
+			if (event.key === "Escape") this.cancelCurrentEdit();
+		});
+
+		const uriInput = editRows[0].querySelector("input[type=text]");
+		uriInput.focus();
+		uriInput.select();
 		
 		this.tables[siteId].removeChild(row);
 	};
@@ -265,7 +429,10 @@ export default class Redirects {
 			id: row.dataset.id
 		}, () => {
 			Craft.cp.displayNotice('SEO: Redirect deleted');
+			const state = this.pages[siteId];
+			if (state && !row.dataset.local) state.offset = Math.max(0, state.offset - 1);
 			this.tables[siteId].removeChild(row);
+			this.counted(siteId, -1);
 		}, error => {
 			Craft.cp.displayError('SEO: ' + error);
 		});
@@ -413,7 +580,7 @@ export default class Redirects {
 				]),
 				
 				// Type
-				c("td", { "colspan": 2 }, [
+				c("td", {}, [
 					c("div", { "class": "select" }, [
 						c("select", {
 							"name": this.namespaceField("type")
@@ -430,27 +597,24 @@ export default class Redirects {
 					])
 				]),
 				
-				// Spinner
-				c("td", {}, [
-					c("div", { "class": "spinner hidden" })
+				// Save / Cancel, where the date and row actions normally sit
+				c("td", { "colspan": 3 }, [
+					c("div", { "class": "redirects--edit-actions" }, [
+						c("div", { "class": "spinner hidden" }),
+						c("input", {
+							"class": "btn small submit",
+							"type": "submit",
+							"value": "Save",
+						}),
+						c("input", {
+							"class": "btn small",
+							"type": "button",
+							"value": "Cancel",
+							"click": () => { this.cancelCurrentEdit(); },
+						}),
+					])
 				])
 			]),
-			
-			c("tr", { "class": "redirects--edit-controls" }, [
-				c("td", { "colspan": 5 }, [
-					c("input", {
-						"class": "btn submit",
-						"type": "submit",
-						"value": "Update",
-					}),
-					c("input", {
-						"class": "btn",
-						"type": "button",
-						"value": "Cancel",
-						"click": () => { this.cancelCurrentEdit(); },
-					}),
-				])
-			])
 		];
 	}
 

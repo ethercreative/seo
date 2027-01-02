@@ -48,5 +48,5 @@
 	{% endif %}
 
 	<link rel="home" href="{{ siteUrl }}" />
-	{% if seo.canonical %}<link rel="canonical" href="{{ seo.canonical }}">{% endif %}
+	{% if seo.canonical and craft.seo.canonicalTag %}<link rel="canonical" href="{{ seo.canonical }}">{% endif %}
 {# SEO End #}

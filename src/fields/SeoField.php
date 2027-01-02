@@ -38,6 +38,7 @@ class SeoField extends Field implements PreviewableFieldInterface
 		'description' => '',
 
 		'socialImage' => null,
+		'socialImageField' => null,
 		'hideSocial' => false,
 		'robots' => [],
 	];
@@ -65,6 +66,12 @@ class SeoField extends Field implements PreviewableFieldInterface
 
 	/** @var mixed */
 	public $socialImage;
+
+	/**
+	 * @var string|null Handle of an assets field on the element. Its first
+	 *   image is used when the author hasn't chosen a social image.
+	 */
+	public $socialImageField;
 
 	/** @var boolean */
 	public $hideSocial;
@@ -332,20 +339,65 @@ class SeoField extends Field implements PreviewableFieldInterface
 		mixed $value,
 		ElementInterface $element
 	): string {
-		/** @var SeoData $value */
-		switch ($value->score) {
-			case 'poor':
-				return '<span class="status active" style="margin-top:5px;background:#ff4750;" title="Poor"></span>';
-				break;
-			case 'average':
-				return '<span class="status active" style="margin-top:5px;background:#ffab47;" title="Average"></span>';
-				break;
-			case 'good':
-				return '<span class="status active" style="margin-top:5px;background:#3eda80;" title="Good"></span>';
-				break;
-			default:
-				return '<span class="status active" style="margin-top:5px;background:#ccc;" title="Unranked"></span>';
+		return $this->getPreviewHtml($value, $element);
+	}
+
+	/**
+	 * What element indexes and cards show for the field: one dot per focus
+	 * keyword, in the colour of its rating. Craft 5 asks for this in place of
+	 * `getTableAttributeHtml()`.
+	 */
+	public function getPreviewHtml (mixed $value, ElementInterface $element): string
+	{
+		$ratings = [
+			'poor'    => ['#ff4750', 'Poor'],
+			'average' => ['#ffab47', 'Average'],
+			'good'    => ['#3eda80', 'Good'],
+			'neutral' => ['#ccc', 'Unranked'],
+		];
+
+		// Dots after the first sit over the edge of the one before, each with
+		// a white ring so they stay distinct.
+		$dot = static function (string $rating, string $title, bool $overlap = false) use ($ratings) {
+			[$colour, $label] = $ratings[$rating] ?? $ratings['neutral'];
+			$title = $title === '' ? $label : $title . ': ' . $label;
+
+			return Html::tag('span', '', [
+				'class' => 'status active',
+				'style' => [
+					'position' => 'relative',
+					'background' => $colour,
+					'margin-inline-start' => $overlap ? '-5px' : '0',
+					'margin-inline-end' => '0',
+					'box-shadow' => '0 0 0 2px #fff',
+				],
+				'title' => $title,
+				'role'  => 'img',
+				'aria-label' => $title,
+			]);
+		};
+
+		$keywords = $value instanceof SeoData && is_array($value->keywords) ? $value->keywords : [];
+		$keywords = array_values(array_filter(
+			$keywords,
+			static fn ($keyword) => is_array($keyword) && is_string($keyword['keyword'] ?? null) && $keyword['keyword'] !== ''
+		));
+
+		// Show the first four; the last dot's tooltip says how many more there are
+		$more = count($keywords) - 4;
+		$html = '';
+
+		foreach (array_slice($keywords, 0, 4) as $i => $keyword) {
+			$title = $keyword['keyword'];
+			if ($i === 3 && $more > 0)
+				$title .= ' (+' . $more . ' more)';
+			$html .= $dot((string)($keyword['rating'] ?? 'neutral'), $title, $i > 0);
 		}
+
+		if ($html !== '')
+			return $html;
+
+		return $dot($value instanceof SeoData ? (string)$value->score : 'neutral', '');
 	}
 
 }

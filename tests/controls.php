@@ -202,6 +202,13 @@ foreach (['article' => 'article', 'video.movie' => 'video.movie', '"><script>' =
 	]);
 	check(str_contains($typed, 'property="og:type" content="' . $expected . '"'), 'og:type ' . $given);
 }
+check(str_contains($html, '<link rel="canonical" href="https://example.org/">'), 'Canonical tag');
+Seo::$i->getSettings()->canonicalTag = false;
+check(!str_contains($view->render('meta.twig', [
+	'craft' => ['seo' => $var, 'app' => ['language' => 'en', 'i18n' => ['siteLocaleIds' => ['en']]]],
+	'siteName' => 'Test site', 'siteUrl' => 'https://example.org/',
+]), 'rel="canonical"'), 'Canonical tag can be turned off');
+Seo::$i->getSettings()->canonicalTag = true;
 echo "Default Twig meta template checks passed.\n";
 check(!str_contains($html, 'og:image'), 'Omit unavailable image');
 
@@ -242,6 +249,57 @@ check($stored->social['twitter']->title === '' && $stored->social['twitter']->de
 	'Inherited social title is not stored');
 $stored = $defaults->serializeValue(new SeoData($defaults, $page, ['titleRaw' => ['1' => 'Custom']]), $page);
 check($stored->titleRaw === ['1' => 'Custom'], 'Custom title is stored');
+
+// A token the author emptied stays empty, and is saved as such.
+$blank = new SeoData($defaults, $page, ['titleRaw' => ['1' => ' ']]);
+check(!str_contains((string)$blank->title, 'Article') && (string)$blank->title === trim((string)$blank->title),
+	'Emptied title token stays empty: ' . $blank->title);
+check($defaults->serializeValue($blank, $page)->titleRaw === ['1' => ' '], 'Emptied title token is stored');
+check(str_contains((string)(new SeoData($defaults, $page, ['titleRaw' => ['1' => '']]))->title, 'Article'),
+	'Unset title token still follows the element');
+
+// with() replaces what it is given and keeps the rest.
+$base = new SeoData($defaults, $page, [
+	'description' => 'Original',
+	'social' => ['twitter' => ['title' => 'Own title']],
+]);
+$changed = $base->with([
+	'description' => 'New <b>words</b>',
+	'robots' => 'nofollow, bogus',
+	'social' => ['facebook' => ['title' => 'For Facebook', 'image' => 42]],
+]);
+check((string)$changed->title === (string)$base->title, 'with() keeps the title');
+check((string)$changed->description === 'New &lt;b&gt;words&lt;/b&gt;', 'with() escapes its text: ' . $changed->description);
+check($changed->advanced['robots'] === ['nofollow'], 'with() filters robots');
+check($changed->social['facebook']->title === 'For Facebook' && $changed->social['facebook']->imageId === 42,
+	'with() sets social values');
+check($changed->social['facebook']->description === 'New <b>words</b>', 'Inherited social text follows with()');
+check($changed->social['twitter']->title === 'Own title', 'with() keeps the author\'s social title');
+check((string)$base->description === 'Original' && $base->social['facebook']->imageId === null, 'with() leaves the original alone');
+
+// The element's own image field can supply the social image.
+$image = fixture(craft\elements\Asset::class);
+$image->kind = craft\elements\Asset::KIND_IMAGE;
+$pdf = fixture(craft\elements\Asset::class);
+$pdf->kind = 'pdf';
+$withImage = new class extends craft\base\Element {
+	public array $values = [];
+	public function __construct() {}
+	public function getFieldLayout(): ?craft\models\FieldLayout { return null; }
+	public function behaviors(): array { return []; }
+	public function getSite(): craft\models\Site { return fixture(craft\models\Site::class); }
+	public function getFieldValue(string $fieldHandle): mixed {
+		if (!array_key_exists($fieldHandle, $this->values)) throw new craft\errors\InvalidFieldException($fieldHandle);
+		return $this->values[$fieldHandle];
+	}
+};
+$withImage->values = ['hero' => new ArrayIterator([$image, $pdf]), 'files' => [$pdf], 'none' => []];
+$elementImage = new ReflectionMethod(SeoData::class, '_getElementImage');
+foreach (['hero' => $image, 'files' => null, 'none' => null, 'missing' => null, '' => null] as $handle => $expected) {
+	$defaults->socialImageField = $handle;
+	check($elementImage->invoke(new SeoData($defaults, $withImage, [])) === $expected, "Element image from '$handle'");
+}
+$defaults->socialImageField = null;
 
 $extension = new ether\seo\web\twig\Extension();
 foreach (['entry', 'product', 'category'] as $key) {
@@ -313,6 +371,23 @@ try {
 }
 check($renderApp->view->mode === 'site', 'Restore hook mode');
 Craft::$app = $app;
+// Element indexes show one dot per keyword, and Craft 5 asks through getPreviewHtml().
+$scored = new SeoData(null, null, ['keywords' => [
+	['keyword' => 'Tide', 'rating' => 'good'], ['keyword' => '"><b>x', 'rating' => 'poor'],
+]]);
+$column = $defaults->getPreviewHtml($scored, $page);
+check(substr_count($column, '<span') === 2, 'One dot per keyword');
+check(str_contains($column, 'title="Tide: Good"') && str_contains($column, '#3eda80') && str_contains($column, '#ff4750'), 'Keyword ratings');
+check(!str_contains($column, '<b>'), 'Keyword is escaped in the column');
+check($defaults->getTableAttributeHtml($scored, $page) === $column, 'Legacy column method');
+$many = new SeoData(null, null, ['keywords' => array_map(
+	static fn ($n) => ['keyword' => 'k' . $n, 'rating' => 'good'], range(1, 6)
+)]);
+$column = $defaults->getPreviewHtml($many, $page);
+check(substr_count($column, '<span') === 4 && str_contains($column, 'k4 (+2 more): Good'), 'At most four dots');
+check(substr_count($column, 'margin-inline-start: -5px') === 3, 'Later dots overlap');
+$column = $defaults->getPreviewHtml(new SeoData(null, null, []), $page);
+check(substr_count($column, '<span') === 1 && str_contains($column, 'title="Unranked"'), 'No keywords');
 echo "Field identity, normalization and render recovery checks passed.\n";
 
 // Parse all shipped templates with Craft's namespace tag. Rendering the complete

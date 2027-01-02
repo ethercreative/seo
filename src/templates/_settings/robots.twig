@@ -25,3 +25,14 @@
 	rows: 28,
 	value: settings.robotsTxt
 }) }}
+
+{{ forms.textareaField({
+	label: "llms.txt",
+	instructions: "A plain-text guide to your site for AI tools, served at `/llms.txt`. [Find out more](https://llmstxt.org). Written in Markdown, with the same Twig variables as robots.txt. Leave empty to serve nothing.",
+	name: "llmsTxt",
+	id: "llmsTxt",
+	class: "code",
+	rows: 14,
+	placeholder: "# {{ siteName }}\n\n> One sentence on what this site is.\n\n## Pages\n\n- [About]({{ url('about') }}): Who we are",
+	value: settings.llmsTxt
+}) }}

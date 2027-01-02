@@ -40,6 +40,10 @@ When moving from your old, awful site to your shiny new Craft one, you’ll want
 
 SEO for Crafts redirect manager lets you easily add 301 & 302 redirects, with full .htaccess style regex support!
 
+The destination can be on another site of the same install. Where sites live in sub-folders (`/en/`, `/nl/`), a destination that starts with a site’s folder goes to that site, so URI `en/old-page` To `nl/nieuwe-pagina` works. A full URL works for any site.
+
+Each site’s list shows its first 100 redirects, with a search box and a “Show more” button. Dragging redirects into a new order needs the whole list, so load all of them first.
+
 A visitor’s query string (campaign tags, for example) doesn’t stop a redirect from matching, and is passed on to the destination. To redirect one specific query string, include it in the URI.
 
 Redirects support [PCRE regex syntax](http://php.net/manual/en/reference.pcre.pattern.syntax.php). By default, all `/` and `?` not inside parenthesis are escaped. To prevent any escaping include the opening and closing forward slashes and flags: `/^blog$/i`. All redirects are given the insensitive flag, unless overwritten.
@@ -83,6 +87,9 @@ return [
 
     // Set to false to stop sending the canonical URL as a `Link` response header.
     'canonicalHeader' => true,
+
+    // Set to false to leave `<link rel="canonical">` out of the default meta template.
+    'canonicalTag' => true,
 ];
 ```
 
@@ -149,6 +156,30 @@ craft.seo.custom(
 
 All parameters are optional.
 
+### Changing part of an entry’s SEO
+
+To change one or two values and keep everything else as the editor saved it, use `with()` on the field’s value. Set the result as `seo` before the hook runs:
+
+```twig
+{% set seo = entry.seo.with({
+    description: entry.summary,
+    social: {
+        facebook: { image: entry.heroImage.one() },
+        twitter: { image: entry.heroImage.one() },
+    },
+}) %}
+```
+
+`with()` accepts `title`, `description`, `robots` (a list or a comma-separated string), `canonical` and, per network under `social`, `title`, `description` and `image`. A `title` is used as given, with no suffix added. Social titles and descriptions the editor left alone follow the new title and description.
+
+### Social images from an existing field
+
+If your entries already have an image field, the SEO field can use it. In the SEO field’s settings, put the handle of that assets field in **Social Image Field** (for example `heroImage`). When the author hasn’t chosen a social image, the first image in that field is used, ahead of the default social image.
+
+### Title tokens
+
+An editor can empty an unlocked part of the title in the snippet, for example to leave the site name off one page. An emptied part stays empty, shown struck through in the snippet until it is typed into again.
+
 ### Robots, noindex and robots.txt
 
 - **Environment protection**
@@ -180,10 +211,14 @@ All parameters are optional.
     {% endif %}
     ```
 
+- **llms.txt**
+  - To serve an `/llms.txt` (a plain-text guide to the site for AI tools, see [llmstxt.org](https://llmstxt.org)), write its template in SEO → Settings → Robots. It is Markdown with the same Twig variables as robots.txt. Nothing is served while the template is empty, so a static file or a route of your own keeps working.
+
 ### Canonical URLs
 
 - Set a canonical URL per entry in the SEO field → Advanced tab. Leave blank to fall back to the current page URL.
 - Output is provided both as `<link rel="canonical" href="...">` and as an HTTP `Link` header, which some crawlers prefer.
+- To leave the tag out of the default meta template, for a site that outputs its own, set `canonicalTag` to `false` in `config/seo.php`.
 - To leave the header out, set `canonicalHeader` to `false` in `config/seo.php`. The plugin also leaves it out when your template has already sent a canonical `Link` header of its own.
 
 ### Using a custom meta template

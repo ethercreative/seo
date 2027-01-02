@@ -101,6 +101,46 @@ class RedirectsService extends Component
 	}
 
 	/**
+	 * One page of a site's redirects for the control panel, in matching
+	 * order. Thousands of redirects are common after a migration, so the
+	 * list is never loaded whole unless asked for.
+	 *
+	 * @param int|string|null $siteId  A site ID, or null / 'null' for redirects on all sites
+	 * @param int|null        $limit   Null for everything from the offset on
+	 *
+	 * @return array{rows: array[], total: int, all: int, nextOrder: int}
+	 */
+	public function findPage ($siteId, int $offset = 0, ?int $limit = 100, string $search = ''): array
+	{
+		$query = RedirectRecord::find();
+
+		if ($siteId === null || $siteId === 'null')
+			$query->where(['or', ['siteId' => null], ['siteId' => 0]]);
+		else
+			$query->where(['siteId' => (int)$siteId]);
+
+		$all = (int)(clone $query)->count();
+		$nextOrder = $all ? (int)(clone $query)->max('[[order]]') + 1 : 0;
+
+		$search = trim($search);
+		if ($search !== '')
+			$query->andWhere(['or', ['like', 'uri', $search], ['like', 'to', $search]]);
+
+		$total = $search === '' ? $all : (int)(clone $query)->count();
+
+		$query->orderBy(['order' => SORT_ASC, 'id' => SORT_ASC])->offset(max(0, $offset));
+		if ($limit !== null)
+			$query->limit(max(1, $limit));
+
+		return [
+			'rows' => $query->asArray()->all(),
+			'total' => $total,
+			'all' => $all,
+			'nextOrder' => $nextOrder,
+		];
+	}
+
+	/**
 	 * Finds a redirect matching the given path
 	 *
 	 * @param $path
@@ -162,12 +202,52 @@ class RedirectsService extends Component
 				parse_url($target, PHP_URL_PORT) !== parse_url($redirect['to'], PHP_URL_PORT)))
 				continue;
 
-			$url = $local ? UrlHelper::siteUrl($target) : $target;
+			$url = $local ? $this->_localUrl($target) : $target;
 			if (PublicUrl::valid($url))
 				return ['to' => $url, 'type' => (int)$redirect['type']];
 		}
 
 		return false;
+	}
+
+	/**
+	 * Turns a relative destination into a full URL.
+	 *
+	 * Rules are matched against the whole request path, so on an install
+	 * whose sites live in sub-folders (`/en/`, `/nl/`) a destination is
+	 * naturally written the same way. When it starts with a site's folder it
+	 * is resolved against that site, which is what lets `en/home` redirect
+	 * to `nl/home`. Anything else stays relative to the current site.
+	 */
+	private function _localUrl (string $target): string
+	{
+		$path = ltrim($target, '/');
+		$best = null;
+
+		foreach (Craft::$app->getSites()->getAllSites(false) as $site) {
+			if (empty($site->hasUrls))
+				continue;
+
+			$base = (string)$site->getBaseUrl();
+			$folder = trim((string)parse_url($base, PHP_URL_PATH), '/');
+			if ($folder === '')
+				continue;
+
+			$rest = substr($path, strlen($folder));
+			if (stripos($path, $folder) !== 0 || ($rest !== '' && !in_array($rest[0], ['/', '?', '#'], true)))
+				continue;
+
+			if ($best === null || strlen($folder) > strlen($best[1]))
+				$best = [$base, $folder, $rest];
+		}
+
+		if ($best === null)
+			return UrlHelper::siteUrl($target);
+
+		[$base, , $rest] = $best;
+		$rest = ltrim($rest, '/');
+
+		return rtrim($base, '/') . ($rest === '' || $rest[0] === '?' || $rest[0] === '#' ? '' : '/') . $rest;
 	}
 
 	private function integer ($value, int $min = 1): bool

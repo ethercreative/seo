@@ -1205,3 +1205,15 @@
 		box-shadow: 0 0 0 2px rgba(255,255,255,0.7);
 	}
 }
+
+// A title token that was emptied on purpose stays clickable, and shows what
+// it is leaving out.
+.seo--snippet-title-editable:empty::before {
+	content: attr(data-default);
+
+	opacity: 0.35;
+	text-decoration: line-through;
+}
+.seo--snippet-title-editable:empty:focus::before {
+	content: "";
+}

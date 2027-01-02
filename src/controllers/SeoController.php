@@ -13,7 +13,7 @@ use yii\web\ForbiddenHttpException;
 class SeoController extends Controller
 {
 
-	protected array|int|bool $allowAnonymous = ['robots'];
+	protected array|int|bool $allowAnonymous = ['robots', 'llms'];
 
 	public function actionIndex ()
 	{
@@ -36,6 +36,29 @@ class SeoController extends Controller
 		return $this->asRaw(\Craft::$app->view->renderString($template, [
 			'seo' => $settings,
 		]));
+	}
+
+	/**
+	 * Serves /llms.txt from the template in the plugin's settings.
+	 */
+	public function actionLlms ()
+	{
+		$settings = clone Seo::$i->getSettings();
+		$template = (string)$settings->llmsTxt;
+
+		if (trim($template) === '')
+			throw new \yii\web\NotFoundHttpException();
+
+		unset($settings->llmsTxt, $settings->robotsTxt);
+
+		\Craft::$app->response->headers->set(
+			'Content-Type',
+			'text/plain; charset=UTF-8'
+		);
+
+		return $this->asRaw(trim(\Craft::$app->view->renderString($template, [
+			'seo' => $settings,
+		])) . "\n");
 	}
 
 	/**

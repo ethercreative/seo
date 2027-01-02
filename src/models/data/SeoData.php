@@ -11,6 +11,8 @@ namespace ether\seo\models\data;
 use Craft;
 use craft\base\Element;
 use craft\base\ElementInterface;
+use craft\elements\Asset;
+use craft\elements\db\ElementQueryInterface;
 use craft\helpers\Json;
 use craft\helpers\UrlHelper;
 use craft\web\View;
@@ -223,6 +225,11 @@ class SeoData extends BaseObject
 				continue;
 			}
 
+			// A token saved as nothing but whitespace was emptied on purpose,
+			// e.g. to drop the site name from one page's title.
+			if (trim((string) $value) === '')
+				continue;
+
 			// HTML escaping alone does not stop Twig or Craft shorthand.
 			// Only the generated index belongs in the template source.
 			$index = count($this->_titleValues);
@@ -290,10 +297,11 @@ class SeoData extends BaseObject
 	public function getTitle ()
 	{
 		if ($this->_renderedTitle === null) {
-			$this->_renderedTitle = $this->_render(
+			// Trimmed, as a token that was emptied leaves its spacing behind
+			$this->_renderedTitle = trim((string) $this->_render(
 				$this->_titleTemplate,
 				['_seoTitleValues' => $this->_titleValues] + $this->_getVariables()
-			);
+			));
 		}
 
 		return self::_markup($this->_renderedTitle);
@@ -367,6 +375,79 @@ class SeoData extends BaseObject
 		}
 
 		return self::_markup($this->_renderedDescription);
+	}
+
+	/**
+	 * Returns a copy with some values replaced, and everything else as the
+	 * editor saved it:
+	 *
+	 *     {% set seo = entry.seo.with({
+	 *         description: 'Something else',
+	 *         social: { facebook: { image: entry.heroImage.one() } },
+	 *     }) %}
+	 *
+	 * Accepts `title`, `description`, `robots`, `canonical` and, per network
+	 * under `social`, `title`, `description` and `image`. Text is escaped on
+	 * output like any other value.
+	 *
+	 * @param array $overrides
+	 *
+	 * @return SeoData
+	 * @throws \Throwable
+	 */
+	public function with (array $overrides): self
+	{
+		$copy = clone $this;
+		$text = static fn ($value) => is_scalar($value) || $value instanceof \Stringable
+			? trim((string) self::plainText($value))
+			: null;
+
+		// Social text the editor left alone follows the title and description
+		$before = [
+			'title' => (string) self::plainText($this->getTitle()),
+			'description' => (string) self::plainText($this->getDescription()),
+		];
+		$after = [];
+
+		if (($title = $text($overrides['title'] ?? null)) !== null)
+			$after['title'] = $copy->_renderedTitle = $title;
+
+		if (($description = $text($overrides['description'] ?? null)) !== null)
+			$after['description'] = $copy->_renderedDescription = $description;
+
+		if (array_key_exists('robots', $overrides))
+			$copy->advanced['robots'] = self::directives(
+				is_string($overrides['robots'])
+					? array_map('trim', explode(',', $overrides['robots']))
+					: $overrides['robots']
+			);
+
+		if (($canonical = $text($overrides['canonical'] ?? null)) !== null)
+			$copy->advanced['canonical'] = $canonical;
+
+		$social = is_array($overrides['social'] ?? null) ? $overrides['social'] : [];
+
+		foreach ($copy->social as $network => $data) {
+			if (!$data instanceof SocialData)
+				continue;
+
+			$copy->social[$network] = $data = clone $data;
+
+			foreach ($after as $name => $value)
+				if (trim((string) $data->$name) === $before[$name])
+					$data->$name = $value;
+
+			$values = is_array($social[$network] ?? null) ? $social[$network] : [];
+
+			foreach (['title', 'description'] as $name)
+				if (($value = $text($values[$name] ?? null)) !== null)
+					$data->$name = $value;
+
+			if (!empty($values['image']))
+				$data->imageId = $values['image'];
+		}
+
+		return $copy;
 	}
 
 	/**
@@ -488,7 +569,10 @@ class SeoData extends BaseObject
 				? (int) $fieldFallback[0]
 				: (int) ($this->_seoSettings['socialImage'][0] ?? 0);
 
-			if ($id) {
+			// An image the element already has comes before the stock fallback
+			$image = $this->_getElementImage();
+
+			if ($image === null && $id) {
 				// Every element in a listing shares the same fallback image.
 				$key = $id . ':' . Craft::$app->getSites()->getCurrentSite()->id;
 				if (!array_key_exists($key, self::$_fallbackImages))
@@ -502,6 +586,38 @@ class SeoData extends BaseObject
 			'description' => $this->description,
 			'image'       => $image,
 		];
+	}
+
+	/**
+	 * The first image in the element's own assets field named by the SEO
+	 * field's "Social Image Field" setting, if it has one.
+	 */
+	private function _getElementImage (): ?Asset
+	{
+		$handle = $this->_fieldSettings['socialImageField'] ?? null;
+
+		if ($this->_element === null || !is_string($handle) || trim($handle) === '')
+			return null;
+
+		try {
+			$value = $this->_element->getFieldValue(trim($handle));
+		} catch (\Throwable $e) {
+			// Not every element the SEO field is on has to have that field
+			return null;
+		}
+
+		if ($value instanceof ElementQueryInterface)
+			$value = $value->one();
+		elseif ($value instanceof \Traversable || is_array($value)) {
+			$first = null;
+			foreach ($value as $first)
+				break;
+			$value = $first;
+		}
+
+		return $value instanceof Asset && $value->kind === Asset::KIND_IMAGE
+			? $value
+			: null;
 	}
 
 	/**

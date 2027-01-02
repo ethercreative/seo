@@ -39,11 +39,17 @@ $site = Craft::$app = new class {
 	public function getToken() { return null; }
 	public function getIsPreview() { return false; }
 	public function getSiteById($id) { return in_array($id, [1, 2]) ? $this : null; }
+	public bool $withFolderSite = false;
 	public function getAllSites($disabled) {
-		return [$this, new class {
+		$sites = [$this, new class {
 			public $id = 2, $language = 'fr', $hasUrls = true;
 			public function getBaseUrl() { return 'https://example.fr/'; }
 		}];
+		if ($this->withFolderSite) $sites[] = new class {
+			public $id = 3, $language = 'nl', $hasUrls = true;
+			public function getBaseUrl() { return 'https://example.nl/nl/'; }
+		};
+		return $sites;
 	}
 	public function format($message) { return $message; }
 	public function getI18n() { return $this; }
@@ -113,6 +119,42 @@ check($rules->findRedirectByPath('old-shop/hats?size=l')['to'] === 'https://exam
 check(is_numeric($rules->save(8, 'promo?code=1', 'offers', '301')), 'Rule with its own query');
 check($rules->findRedirectByPath('promo?code=1')['to'] === 'https://example.org/offers', 'Query rule matches exactly');
 check(!$rules->findRedirectByPath('promo?code=2'), 'Query rule ignores other queries');
+// A destination that starts with another site's folder goes to that site
+$site->withFolderSite = true;
+$rules->save(26, 'en/home', 'nl/home', 301, 'null');
+$rules->save(27, 'en/(.*)', 'nl/$1', 302, 'null');
+$rules->save(28, 'netherlands', 'nl', 301, 'null');
+$rules->save(29, 'nlnews', 'nlnews/latest', 301, 'null');
+check($rules->findRedirectByPath('en/home')['to'] === 'https://example.nl/nl/home', 'Redirect to another site');
+check($rules->findRedirectByPath('en/a/b?x=1')['to'] === 'https://example.nl/nl/a/b?x=1', 'Pattern to another site');
+check($rules->findRedirectByPath('netherlands')['to'] === 'https://example.nl/nl', 'Another site\'s home');
+check($rules->findRedirectByPath('nlnews')['to'] === 'https://example.org/nlnews/latest', 'Similar folder name stays on this site');
+$site->withFolderSite = false;
+
+// The control panel reads redirects a page at a time.
+$everything = $rules->findPage('null', 0, null);
+$first = $rules->findPage('null', 0, 2);
+$second = $rules->findPage('null', 2, 2);
+check($first['all'] === count($everything['rows']) && $first['total'] === $first['all'] && count($first['rows']) === 2,
+	'First page of redirects');
+check(array_column(array_merge($first['rows'], $second['rows']), 'id') === array_slice(array_column($everything['rows'], 'id'), 0, 4),
+	'Pages follow on in matching order');
+check($first['nextOrder'] === max(array_column($everything['rows'], 'order')) + 1, 'Next order is after every redirect');
+$found = $rules->findPage('null', 0, 100, 'netherlands');
+check($found['total'] === 1 && $found['rows'][0]['uri'] === 'netherlands' && $found['all'] === $first['all'],
+	'Redirect search');
+check($rules->findPage('null', 0, 100, 'nl/home')['total'] >= 1, 'Search covers destinations');
+check($rules->findPage(2, 0, 100)['all'] === count(RedirectRecord::findAll(['siteId' => 2])), 'Page is per site');
+
+// /llms.txt is only claimed once there is a template for it.
+$routes = new craft\events\RegisterUrlRulesEvent();
+Seo::$i->onRegisterSiteUrlRules($routes);
+check(!isset($routes->rules['llms.txt']) && isset($routes->rules['robots.txt']), 'No llms.txt route by default');
+Seo::$i->getSettings()->llmsTxt = "# {{ siteName }}";
+$routes = new craft\events\RegisterUrlRulesEvent();
+Seo::$i->onRegisterSiteUrlRules($routes);
+check(($routes->rules['llms.txt'] ?? null) === 'seo/seo/llms', 'llms.txt route');
+Seo::$i->getSettings()->llmsTxt = '';
 Seo::$i->set('redirects', $rules);
 $redirects = fixture(ether\seo\controllers\RedirectsController::class);
 $redirects->response = new yii\web\Response();

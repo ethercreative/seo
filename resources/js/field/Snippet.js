@@ -64,8 +64,12 @@ export default class Snippet {
 	 * (if it's a new entry, or we don't have a title)
 	 */
 	async title () {
-		for (const el of this.titleField.querySelectorAll("[data-default]"))
-			this._dirtyTokens[el.dataset.key] = !!el.textContent.trim() && el.textContent !== el.dataset.default;
+		for (const el of this.titleField.querySelectorAll("[data-default]")) {
+			// A token emptied on purpose is saved as a single space
+			const blank = el.nextElementSibling?.value === " ";
+			this._dirtyTokens[el.dataset.key] = blank ||
+				(!!el.textContent.trim() && el.textContent !== el.dataset.default);
+		}
 
 		this.titleObserver = new MutationObserver(this.onTitleEditableMutation);
 		this._observeTitleEditables();
@@ -185,9 +189,12 @@ export default class Snippet {
 
 			if (target?.dataset?.key != null && target.nextElementSibling) {
 				const key = target.dataset.key;
-				this._dirtyTokens[key] = target.textContent.trim() !== '';
+				// Emptying a token keeps it empty, so part of the title (the
+				// site name, say) can be left off one page.
+				this._dirtyTokens[key] = true;
 
-				target.nextElementSibling.value = target.textContent;
+				target.nextElementSibling.value =
+					target.textContent.trim() === '' ? ' ' : target.textContent;
 			}
 
 			this._observeTitleEditables();
@@ -197,20 +204,44 @@ export default class Snippet {
 	onAnyChange = records => {
 		if (!records.some(({target}) => !(target.closest ? target : target.parentElement)?.closest(".seo--wrap")))
 			return;
+
+		// The title tokens are rendered from the title, slug and dates alone,
+		// so edits to any other field don't need a request.
+		if (!this._needsRefresh())
+			return;
+
 		this.version++;
 		this.schedule(records);
 	};
+
+	_needsRefresh () {
+		return this._signature() !== this._lastSignature;
+	}
+
+	/**
+	 * The form values the title tokens are rendered from
+	 */
+	_signature () {
+		const parts = [];
+		for (const {name, value} of $(this.mainForm).serializeArray())
+			if (name === "title" || name === "slug" || /^(postDate|expiryDate)(\[|$)/.test(name))
+				parts.push(name + "=" + value);
+		return parts.join("&");
+	}
 
 	schedule = debounce(() => this.refresh(false), 500);
 
 	async refresh(initial) {
 		if (this.signal.aborted) return;
 		const version = ++this.version;
+		this._lastSignature = this._signature();
 		let tokens;
 		try {
 			tokens = await this._renderTokens();
 		} catch {
 			// A failed request must never replace an editor's saved text.
+			// Forget the signature so the next change tries again.
+			this._lastSignature = null;
 			return;
 		}
 		if (version !== this.version || this.signal.aborted) return;
@@ -224,7 +255,7 @@ export default class Snippet {
 					if (this._dirtyTokens[key] === undefined)
 						this._dirtyTokens[key] = !!el.textContent.trim() && el.textContent !== tokens[key];
 				} else if (typeof tokens[key] === "string" &&
-					(el.classList.contains("seo--snippet-title-locked") || !el.textContent.trim() ||
+					(el.classList.contains("seo--snippet-title-locked") ||
 					this._dirtyTokens[key] === false)) {
 					el.textContent = tokens[key];
 					if (el.nextElementSibling?.type === "hidden")

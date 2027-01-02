@@ -128,6 +128,7 @@ test("a snippet retry preserves editor text, ignores older responses and restore
 		version: 0, signal: {}, _dirtyTokens: {}, titleField: {querySelectorAll: () => [el]},
 		titleObserver: {disconnect() {}}, _observeTitleEditables: () => observes++,
 		_renderTokens: () => new Promise((resolve, reject) => tasks.push({resolve, reject})),
+		_signature: () => "title=Original",
 	});
 	const initial = field.refresh(true);
 	tasks[0].resolve({k: "Original"});
@@ -188,6 +189,7 @@ test("failed sorts restore order and repeated table setup binds each action once
 	const Redirects = load("settings/Redirects", {
 		document: {
 			querySelectorAll: name => name.startsWith("tbody") ? [table] : [],
+			querySelector: () => null,
 			getElementById: () => ({addEventListener() {}}),
 		},
 		window: {location: {href: "/redirects"}},
@@ -343,4 +345,104 @@ test("removing the active keyword invalidates the pending analysis and keeps the
 	assert.equal(children.length, 1);
 	assert.equal(children[0].dataset.index, 0);
 	assert.deepEqual(JSON.parse(fields.aKeywords.value), [{keyword: "second", rating: "good"}]);
+});
+
+test("page text with long runs of spaces is cleaned in linear time", () => {
+	const TextStatistics = load("_helpers/TextStatistics").default;
+	assert.equal(TextStatistics.cleanText("  One   two.\n\n   Three ,  four  "), "One two. Three four.");
+
+	// Deeply indented templates leave thousands of spaces between words
+	const text = ("word" + " ".repeat(20000) + "next. ").repeat(50);
+	const started = Date.now();
+	const stats = new TextStatistics(text);
+	assert.equal(stats.text.slice(0, 21), "word next. word next.");
+	assert.ok(stats.text.length < 600);
+	assert.ok(Date.now() - started < 2000, "Cleaning a megabyte of padded text should not stall the editor");
+});
+
+test("the snippet only asks for title tokens when the title, slug or dates change", () => {
+	let pairs = [["title", "One"], ["slug", "one"], ["fields[body]", "a"]];
+	const Snippet = load("field/Snippet", {
+		$: () => ({serializeArray: () => pairs.map(([name, value]) => ({name, value}))}),
+	}).default;
+	const field = Object.create(Snippet.prototype);
+	field.mainForm = {};
+	field._lastSignature = field._signature();
+
+	pairs = [["title", "One"], ["slug", "one"], ["fields[body]", "a much longer body"]];
+	assert.equal(field._needsRefresh(), false);
+
+	pairs = [["title", "Two"], ["slug", "one"], ["fields[body]", "a much longer body"]];
+	assert.equal(field._needsRefresh(), true);
+
+	field._lastSignature = field._signature();
+	pairs = [["title", "Two"], ["slug", "one"], ["postDate[date]", "2027-01-02"]];
+	assert.equal(field._needsRefresh(), true);
+});
+
+test("redirects load in pages, and reordering waits for the whole list", async () => {
+	const el = (extra = {}) => ({
+		hidden: false, textContent: "", dataset: {}, classList: {add() {}, remove() {}, toggle(name, on) { this[name] = on; }},
+		addEventListener() {}, ...extra,
+	});
+	const made = () => {
+		const row = el({remove() { rows.splice(rows.indexOf(row), 1); }});
+		return row;
+	};
+	const rows = [];
+	for (let i = 0; i < 2; i++) { const row = made(); row.dataset.id = String(i + 1); rows.push(row); }
+	const table = {
+		dataset: {redirects: "null"}, parentNode: {},
+		getElementsByTagName: () => [], querySelectorAll: () => rows,
+		querySelector: sel => rows.find(row => sel.includes('"' + row.dataset.id + '"')),
+		appendChild: row => { if (!rows.includes(row)) rows.push(row); },
+	};
+	const form = el({dataset: {redirects: "null"}});
+	const parts = {};
+	const part = name => parts[name] ??= el();
+	const tools = el({dataset: {all: "5", nextOrder: "9"}, querySelector: part});
+	const more = el({querySelector: part});
+	let sorters = 0, asked;
+	const Redirects = load("settings/Redirects", {
+		document: {
+			querySelectorAll: name => name.startsWith("tbody") ? [table] : [form],
+			querySelector: name => name.includes("tools") ? tools : more,
+			getElementById: () => ({addEventListener() {}}),
+		},
+		window: {location: {href: "/redirects"}},
+		Craft: {
+			DataTableSorter: class { constructor() { sorters++; } destroy() {} },
+			cp: {displayError() {}, displayNotice() {}},
+			sendActionRequest: async (method, action, {params}) => {
+				asked = [method, action, params];
+				return {data: {
+					rows: [3, 4, 5].map(id => ({id, order: id, uri: "u" + id, to: "t", type: "301", added: "x"})),
+					total: 5, all: 5, nextOrder: 9,
+				}};
+			},
+		},
+	}).default;
+	const ui = new Redirects("data", {name: "csrf", token: "token"});
+	ui.rowStatic = id => { const row = made(); row.dataset.id = String(id); return row; };
+
+	// Two of five are on screen: no dragging, and a way to get the rest
+	assert.equal(ui.canSort("null"), false);
+	assert.equal(sorters, 0);
+	assert.equal(more.hidden, false);
+	assert.equal(form.classList["redirects--no-sort"], true);
+	assert.equal(parts["[data-redirect-count]"].textContent, "Showing 2 of 5");
+	assert.equal(parts["[data-more]"].textContent, "Show 3 more");
+
+	ui.load("null");
+	await new Promise(resolve => setTimeout(resolve));
+	assert.equal(JSON.stringify(asked), JSON.stringify(["GET", "seo/redirects/list", {siteId: "null", offset: 2, q: ""}]));
+	assert.deepEqual(rows.map(row => row.dataset.id), ["1", "2", "3", "4", "5"]);
+	assert.equal(ui.canSort("null"), true);
+	assert.equal(sorters, 1);
+	assert.equal(more.hidden, true);
+	assert.equal(form.classList["redirects--no-sort"], false);
+
+	// A search is a subset, so dragging is off again
+	ui.pages.null.q = "u";
+	assert.equal(ui.canSort("null"), false);
 });

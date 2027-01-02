@@ -70,6 +70,12 @@ class Settings extends Model
 	 */
 	public $canonicalHeader = true;
 
+	/**
+	 * @var bool Whether the default meta template outputs a
+	 *   `<link rel="canonical">` tag. Set in config/seo.php.
+	 */
+	public $canonicalTag = true;
+
 	// Variables: Robots
 	// -------------------------------------------------------------------------
 
@@ -94,6 +100,12 @@ Disallow: /cpresources/
 {% endif %}
 xyzzy;
 
+	/**
+	 * @var string The template for `/llms.txt`, a plain-text guide to the site
+	 *   for AI tools. Nothing is served while this is empty.
+	 */
+	public $llmsTxt = '';
+
 	// Variables: Social
 	// -------------------------------------------------------------------------
 
@@ -117,7 +129,7 @@ xyzzy;
 				'required'
 			],
 			[
-				['sitemapName', 'titleSuffix', 'metaTemplate'],
+				['sitemapName', 'titleSuffix', 'metaTemplate', 'llmsTxt'],
 				'string'
 			],
 			['sitemapName', 'string', 'max' => 255],
@@ -131,7 +143,7 @@ xyzzy;
 				'each', 'rule' => ['integer']
 			],
             [
-                ['removeAlternateUrls', 'canonicalHeader'],
+                ['removeAlternateUrls', 'canonicalHeader', 'canonicalTag'],
                 'boolean'
             ],
 		];

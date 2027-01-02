@@ -277,6 +277,11 @@ class Seo extends Plugin
 		$event->rules[$sitemapName . '_custom.xml'] = 'seo/sitemap/xml/custom';
 
 		$event->rules['robots.txt'] = 'seo/seo/robots';
+
+		// Only claim /llms.txt once there is something to serve, so a file or
+		// route of the site's own keeps working otherwise.
+		if (trim((string)$this->getSettings()->llmsTxt) !== '')
+			$event->rules['llms.txt'] = 'seo/seo/llms';
 	}
 
 	public function onRegisterFieldTypes (RegisterComponentTypesEvent $event): void

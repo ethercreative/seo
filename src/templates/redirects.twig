@@ -81,7 +81,7 @@
 				}) }}
 			</div>
 			<div>
-				<div class="btngroup">
+				<div class="redirects--submit">
 					<input type="submit" class="btn submit" value="Add Redirect">
 					<div class="spinner hidden"></div>
 				</div>
@@ -141,10 +141,10 @@
 			</div>
 
 			<div>
-				<div class="btngroup">
+				<div class="redirects--submit">
 					<input type="submit" class="btn submit" value="Add Redirects">
+					<div class="spinner hidden"></div>
 				</div>
-				<div class="spinner hidden"></div>
 			</div>
 		</form>
 
@@ -152,7 +152,13 @@
 		<br>
 
 		{% for siteId, name in sites %}
+			{% set page = pages[siteId] %}
 			<h3>{{ name }}</h3>
+
+			<div class="redirects--tools" data-redirect-tools="{{ siteId }}" data-all="{{ page.all }}" data-next-order="{{ page.nextOrder }}"{% if page.all <= 10 %} hidden{% endif %}>
+				<input type="search" class="text" placeholder="Search these redirects" aria-label="Search {{ name }} redirects" data-redirect-search>
+				<span class="light" data-redirect-count></span>
+			</div>
 
 			<form method="post" class="tableview" data-redirects="{{ siteId }}">
 				<table class="data fullwidth">
@@ -166,13 +172,7 @@
 					</tr>
 					</thead>
 					<tbody data-redirects="{{ siteId }}">
-					{% set siteRedirects = redirects[siteId] ?? [] %}
-
-					{% if siteId == 'null' %}
-						{% set siteRedirects = siteRedirects|merge(redirects[0] ?? []) %}
-					{% endif %}
-
-					{% for redirect in siteRedirects %}
+					{% for redirect in page.rows %}
 						<tr tabindex="0" data-id="{{ redirect.id }}" data-order="{{ redirect.order }}">
 							<td class="redirects--title-col">
 								<div class="element small">
@@ -211,6 +211,13 @@
 					</tbody>
 				</table>
 			</form>
+
+			<div class="redirects--more" data-redirect-more="{{ siteId }}" hidden>
+				<button type="button" class="btn" data-more>Show {{ pageSize }} more</button>
+				<button type="button" class="btn" data-all>Load all</button>
+				<div class="spinner hidden"></div>
+				<span class="light" data-sort-note>Load all of them to drag redirects into a new order.</span>
+			</div>
 
 			<br>
 		{% endfor %}
