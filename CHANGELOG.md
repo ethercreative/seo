@@ -1,3 +1,25 @@
+## 5.0.4 - 2027-01-02
+### Added
+- Added `with()` to the SEO field’s value, to change some values in a template and keep the rest, e.g. `entry.seo.with({ description: '…' })` ([#488](https://github.com/ethercreative/seo/issues/488), [#392](https://github.com/ethercreative/seo/issues/392))
+- Added the “Social Image Field” field setting: the handle of an assets field whose first image is used when the author hasn’t chosen a social image ([#211](https://github.com/ethercreative/seo/issues/211), [#140](https://github.com/ethercreative/seo/issues/140))
+- Added an `llms.txt` template to the Robots settings. `/llms.txt` is served once the template has content ([#504](https://github.com/ethercreative/seo/issues/504))
+- Added the `canonicalTag` config setting, to leave `<link rel="canonical">` out of the default meta template ([#245](https://github.com/ethercreative/seo/issues/245))
+- Added search and paging to the Redirects page. Each site’s list opens with its first 100 redirects, so sites with thousands of redirects no longer load slowly ([#476](https://github.com/ethercreative/seo/issues/476))
+
+### Changed
+- An unlocked title token that an author empties now stays empty, so part of the title (the site name, say) can be left off one page ([#445](https://github.com/ethercreative/seo/issues/445), [#356](https://github.com/ethercreative/seo/issues/356), [#376](https://github.com/ethercreative/seo/issues/376))
+- A relative redirect destination that starts with another site’s folder, e.g. `nl/home`, now goes to that site and not to a path under the current one ([#313](https://github.com/ethercreative/seo/issues/313))
+- Reordering redirects by dragging is offered once a site’s whole list is loaded
+- Editing a redirect now happens in a single row, with Save and Cancel beside the fields. Enter saves and Escape cancels
+- The editor now only asks the server for title tokens when the title, slug or dates change, not on every edit to the entry ([#465](https://github.com/ethercreative/seo/issues/465))
+- The default social image in the settings is shown as a large thumbnail ([#267](https://github.com/ethercreative/seo/issues/267))
+
+### Fixed
+- Fixed the “Add Redirect” button having a square right edge
+- Fixed long redirect URIs pushing the Type, Reorder and Delete columns off the Redirects page, and the “Add new redirect” fields overflowing narrow screens ([#294](https://github.com/ethercreative/seo/issues/294), [#331](https://github.com/ethercreative/seo/issues/331), [#380](https://github.com/ethercreative/seo/issues/380))
+- Fixed the SEO column in element indexes being empty on Craft 5. It now shows a dot for each of the first four focus keywords, in the colour of its rating
+- Fixed the entry editor stalling while focus keywords are analysed on large pages whose HTML is indented with spaces ([#505](https://github.com/ethercreative/seo/issues/505))
+
 ## 5.0.3 - 2027-01-01
 ### Added
 - Added the `productionEnvironments` config setting, for live environments that aren’t named `production` (`'*'` never blocks indexing by environment) ([#383](https://github.com/ethercreative/seo/issues/383), [#244](https://github.com/ethercreative/seo/issues/244))
